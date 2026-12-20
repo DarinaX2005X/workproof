@@ -71,7 +71,7 @@
         <form id="access" data-mode="${mode}">
           <div class="tabs" role="group" aria-label="Account">${tab('register','Create account')}${tab('login','Sign in')}</div>
           ${back ? `<p role="status">Your session ended. Sign in again to continue where you were.${back.drafts.length ? ' The text you typed is still here for your account.' : ''}</p>` : ''}
-          <label>Private username<input name="handle" required maxlength="32" autocomplete="username" ${fresh ? 'minlength="3" pattern="[A-Za-z0-9_\\-]+" title="Letters, digits, _ or -"' : ''}>${fresh ? '<small>Only you see this. Use 3 to 32 letters, digits, _ or -. Your public name is separate.</small>' : ''}</label>
+          <label>Private username<input name="handle" required maxlength="32" autocomplete="username" ${fresh ? 'minlength="3" pattern="[A-Za-z0-9_\\-]+" title="Letters, digits, _ or -"' : ''}>${fresh ? '<small>Only for signing in, nobody else sees it. Use 3 to 32 letters, digits, _ or -. You add your public name and Zcash name next.</small>' : ''}</label>
           <label>Password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="${fresh ? 'new-password' : 'current-password'}">${fresh ? '<small>At least 12 characters. Accounts are stored on the computer that runs this server, so use a password you have nowhere else.</small>' : ''}</label>
           <p role="alert"></p>
           <button class="primary is-wide">${fresh ? 'Create account' : 'Sign in'}</button>

@@ -416,6 +416,7 @@ textarea.is-long{min-height:240px}
 /* Profile and project editors, sharing and keys */
 dialog:has(.id-studio){width:min(980px,calc(100vw - 32px))}
 dialog:has(.pe-form){width:min(760px,calc(100vw - 32px));max-height:min(var(--available-height,100dvh) - 24px,900px)}
+.id-names{display:grid;gap:8px;justify-items:start;margin-top:8px}.id-names p:empty,.id-names ul:empty{display:none}.id-names p{margin:0;font-weight:600}.id-names ul{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
 .id-studio,.id-portrait-form,.pe-form{display:grid;gap:18px}
 .id-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px;align-items:start}
 .id-columns>div{display:grid;gap:16px}

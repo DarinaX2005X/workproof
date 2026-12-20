@@ -55,7 +55,7 @@ export async function createServer({dir=path.join(root,'.data'),demo=null}={}) {
     res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     res.setHeader('X-Frame-Options','DENY');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'");
+    res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'; connect-src 'self' https://light.zcash.me");
     function send(code,data){
       res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'});
       res.end(JSON.stringify(data));

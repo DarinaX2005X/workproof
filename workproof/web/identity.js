@@ -152,12 +152,14 @@
             </div>
             <p>${p?.nameFixed?"This name is fixed because your jobs and confirmations carry it. Use a separate account for another name.":"You can change this name until you first post a job or apply for one."}</p>
             <div id="id-choices" hidden>${picker()}</div>
+            <label>Your Zcash name (optional)<input name="zns" maxlength="100" placeholder="name.zcash" autocapitalize="none" spellcheck="false" aria-describedby="id-zns-hint"></label>
+            <div class="id-names"><p role="status"></p><ul></ul>
+              <button type="button" class="plain" data-name-file>Use the name file from Zingo</button><input type="file" accept="application/json,.json" hidden></div>
+            <p id="id-zns-hint">Clients pay you at this name. Start typing to find it in the public list. Workproof cannot tell whether it is yours, and Zingo checks its address before every payment.</p>
             <label>Profession<input name="role" maxlength="80" placeholder="What you do"></label>
             <label>About you<textarea name="bio" rows="6" maxlength="800" placeholder="Describe the work you offer."></textarea></label>
             <label>Skills<input required name="skills" maxlength="622" placeholder="Separate skills with commas" aria-describedby="id-skill-hint"></label>
             <p id="id-skill-hint">Add up to 12 skills, each up to 50 characters.</p>
-            <label>ZNS name (optional)<input name="zns" maxlength="100" placeholder="name.zcash" autocapitalize="none" spellcheck="false"></label>
-            <p>Clients are asked to pay this name. Use lowercase letters and digits only, as Zingo does. Nobody checks that it is yours, so type it carefully.</p>
           </div>
           <div>
             <h3>Profile preview</h3>
@@ -166,7 +168,7 @@
               <span>List my profile<small>Other members can find you and see your listed projects. When private, you can still share your profile by applying.</small></span>
             </label>
             <label class="id-option"><input type="checkbox" name="showName"${checked(p?.showName && p?.zns)}>
-              <span>Show my ZNS name<small>Include this name on your profile and in new applications. It may connect your activity across services.</small></span>
+              <span>Show my Zcash name<small>Include this name on your profile and in new applications. It may connect your activity across services.</small></span>
             </label>
           </div>
         </div>
@@ -186,7 +188,7 @@
     }
     const chosen = bindPicker(form,p?.avatar || "noa");
     function values(){
-      const zns = f.zns.value.trim().toLowerCase();
+      const typed = Names.label(f.zns.value), zns = typed && typed + ".zcash";
       return {
         avatar:chosen(), alias:f.alias.value.trim(), role:f.role.value.trim(),
         bio:f.bio.value.trim(), skills:f.skills.value.split(",").map(x=>x.trim()).filter(Boolean),
@@ -213,6 +215,7 @@
     };
     form.addEventListener("avatar-change",preview);
     preview();
+    Names.bind(form);
     bindSave(form,()=>{
       const d = values();
       const invalid = (field,message)=>{
@@ -225,7 +228,7 @@
       if(new Set(d.skills.map(x=>x.toLowerCase())).size!==d.skills.length)
         return invalid(f.skills,"Enter each skill only once.");
       if(d.zns && !/^[a-z0-9]{1,62}\.zcash$/.test(d.zns))
-        return invalid(f.zns,"Use a name ending in .zcash with lowercase letters and digits only.");
+        return invalid(f.zns,"Use lowercase letters and digits only, as Zingo does.");
       return d;
     },p?"Profile updated":"Profile created");
   }
