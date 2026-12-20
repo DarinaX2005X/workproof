@@ -4,7 +4,11 @@ const DAY = 86_400_000;
 const TTL = 15 * 60_000;
 const PACKET_LIMIT = 256 * 1024;
 const LIST_LIMIT = 2 * 1024 * 1024;
-const statement = 'Work accepted and paid in ZEC';
+// A client either confirms the work alone or also states that it was paid.
+// Neither sentence is evidence of a payment.
+export const PAID_STATEMENT = 'Work accepted and paid in ZEC';
+export const WORK_STATEMENT = 'Work accepted';
+const statements = new Set([PAID_STATEMENT,WORK_STATEMENT]);
 const header = type => ({v: 1, type, network: 'testnet'});
 
 function check(ok, error = 'Invalid Workproof data') {
@@ -159,7 +163,7 @@ function validateAcceptance(a) {
   raw(a.holder,32);
   for (const field of ['engagement','milestone','list','slot','issuance']) raw(a[field],16);
   interval(a.issuedAt,a.expiresAt);
-  check(a.statement === statement, 'Unrecognized claim');
+  check(statements.has(a.statement), 'Unrecognized claim');
 }
 function validateStatus(s) {
   envelope(s,'status','issuer keyVersion list revision entries issuedAt nextUpdate');
@@ -211,9 +215,9 @@ export function validatePacket(packet) {
 
 export async function issueAcceptance(input, pair) {
   fields(input,'issuer label keyVersion holder engagement milestone title work period list',
-    'name slot issuance issuedAt expiresAt');
+    'name slot issuance issuedAt expiresAt statement');
   const now = input.issuedAt ?? Date.now();
-  const payload = {...header('acceptance'), statement, issuance:id(), slot:id(),
+  const payload = {...header('acceptance'), statement:PAID_STATEMENT, issuance:id(), slot:id(),
     issuedAt:now, expiresAt:now + 365 * DAY, ...input};
   validateAcceptance(payload);
   check(payload.holder !== pair.publicKey, 'Holder and issuer keys must differ');
@@ -226,6 +230,10 @@ export async function signStatus(input, pair) {
   bounded(payload,LIST_LIMIT);
   validateStatus(payload);
   return {payload,signature:await sign(payload,pair)};
+}
+export async function verifyStatus(status, statusKey) {
+  signed(status,validateStatus);
+  return verify(status.payload,status.signature,statusKey);
 }
 export function createRequest(audience, now = Date.now()) {
   return validateRequest({...header('request'), challenge:id(), audience, createdAt:now, expiresAt:now + TTL});

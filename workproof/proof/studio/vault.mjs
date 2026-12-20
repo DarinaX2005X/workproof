@@ -4,8 +4,8 @@
 // retained buyer history still applies. Lock releases live references, not
 // copies already exported. JavaScript cannot guarantee memory erasure.
 import {
-  id, issueAcceptance, signStatus, parseJSON, present, verifyPresentation,
-  validatePacket, validatePins, validateRequest, validateStatuses
+  id, issueAcceptance, signStatus, parseJSON, present, verifyPresentation, verifyStatus,
+  PAID_STATEMENT, WORK_STATEMENT, validatePacket, validatePins, validateRequest, validateStatuses
 } from '../core.mjs';
 
 const encoder = new TextEncoder();
@@ -74,6 +74,7 @@ function envelope(file) {
   check(typeof file.ciphertext === 'string' && file.ciphertext.length <= 4 * Math.ceil((MAX_DATA+16)/3));
   return file;
 }
+export const validateVault = envelope;
 const asList = v => Array.isArray(v) ? v : [v];
 const parsers = {
   accepted, contact, record:recordShape, request:validateRequest, vault:envelope,
@@ -183,9 +184,11 @@ function issuerPins({state,keys}) {
 const digest = async text => encode(await subtle.digest('SHA-256',encoder.encode(text)));
 async function issue(session,opts) {
   const {state,keys} = session;
-  const {title,work,period,paid,sameAs} = opts;
+  const {title,work,period,paid,sameAs,reissue} = opts;
+  const statement = opts.statement ?? PAID_STATEMENT;
   const a = accepted(opts.accepted), h = contact(opts.contact);
-  check(paid === true,'Confirm the work and testnet payment separately before signing.');
+  check(statement === WORK_STATEMENT ? paid === undefined : statement === PAID_STATEMENT && paid === true,
+    'Confirm the work and testnet payment separately before signing.');
   check(h.issuer === state.issuer && h.publicKey !== keys.status.publicKey,
     'Use the independently confirmed contact for this issuer.');
   check([title,work,period].every(field => typeof field === 'string' && !/WP1:[0-9a-f]{32}/i.test(field) &&
@@ -194,18 +197,25 @@ async function issue(session,opts) {
   const prior = sameAs ? state.items.find(x => x.record.payload.issuance === sameAs) : null;
   check(!sameAs || (prior?.status === 'active' && prior.record.payload.holder === h.publicKey),
     'Use an active commission for the same holder.');
-  const engagement = prior?.record.payload.engagement;
   const locator = await digest(a.memo);
-  const intent = await digest(JSON.stringify([a.memo,a.title,a.amountZat,h.publicKey,title,work,period,engagement]));
-  const existing = state.items.find(x => x.locator === locator);
-  if (existing) {
+  const existing = state.items.findLast(x => x.locator === locator);
+  // A corrected confirmation replaces a withdrawn one for the same job. It keeps
+  // the commission and milestone, so a correction never counts as another job.
+  const replaced = reissue === true && existing?.status === 'revoked' ? existing.record.payload : null;
+  check(!replaced || (!sameAs && replaced.holder === h.publicKey),'A correction must concern the same holder.');
+  const engagement = prior?.record.payload.engagement ?? replaced?.engagement;
+  const terms = [a.memo,a.title,a.amountZat,h.publicKey,title,work,period,prior?.record.payload.engagement];
+  if (statement !== PAID_STATEMENT) terms.push(statement);
+  const intent = await digest(JSON.stringify(terms));
+  if (existing && !replaced) {
     check(existing.intent === intent && existing.status === 'active',
       'This project was already issued with different fields or was withdrawn.');
     return structuredClone(existing.record);
   }
   check(state.items.length < 256,'This issuer vault is full.');
   const record = await issueAcceptance({issuer:state.issuer,label:state.label,keyVersion:1,
-    list:state.list,holder:h.publicKey,title,work,period,engagement:engagement ?? id(),milestone:id()},keys.issuer);
+    list:state.list,holder:h.publicKey,title,work,period,statement,
+    engagement:engagement ?? id(),milestone:replaced?.milestone ?? id()},keys.issuer);
   state.items.push({record,status:'active',locator,intent});
   return structuredClone(record);
 }
@@ -219,6 +229,19 @@ async function publish(session,withdrawal) {
   if (withdrawal) withdrawal.status = 'revoked';
   state.revision++;
   return [result];
+}
+
+// The status key can also renew the list outside this vault. Catch up with the
+// newest list signed by that key before publishing the next revision.
+async function follow({state,keys},status) {
+  const s = validateStatuses([status])[0].payload;
+  check(s.issuer === state.issuer && s.list === state.list && await verifyStatus(status,keys.status.publicKey),
+    'This status list belongs to another client.');
+  const listed = new Map(s.entries.map(entry => [entry.slot,entry.status]));
+  check(s.revision >= state.revision && listed.size === state.items.length &&
+    state.items.every(item => listed.get(item.record.payload.slot) === item.status),
+    'The published status list does not match this vault. Nothing was signed.');
+  state.revision = s.revision;
 }
 
 function active(vault,role) {
@@ -339,6 +362,12 @@ class Vault {
     active(this,'issuer');
     return exclusive([this],([s]) => publish(s));
   }
+  async follow(status) {
+    active(this,'issuer');
+    return exclusive([this],([s]) => follow(s,structuredClone(status)));
+  }
+  // Only the status key. It can keep a list current. It cannot confirm work.
+  statusKey() { return {...active(this,'issuer').keys.status}; }
   async revoke(issuance,confirmed) {
     const {state} = active(this,'issuer');
     const item = state.items.find(i => i.record.payload.issuance === issuance);
@@ -391,6 +420,26 @@ export async function presentTogether({selections,request,audience,confirmed}) {
   });
 }
 
+// Answer a buyer with records kept outside the vault. The vault supplies the
+// relationship key only. Callers check signatures and status beforehand.
+export async function presentRecords({vaults,records,request,audience,confirmed}) {
+  const challenge = validateRequest(structuredClone(request));
+  check(confirmed === true && challenge.audience === audience,'Confirm the buyer and the exact selection.');
+  const fresh = () => check(challenge.createdAt <= Date.now() && Date.now() < challenge.expiresAt,
+    'Ask the buyer for a fresh request.');
+  fresh();
+  vaults.forEach(vault => active(vault,'holder'));
+  return exclusive(vaults,async visits => {
+    for (const {payload} of records.map(recordShape)) {
+      check(visits.some(({state,keys}) => state.issuer === payload.issuer && keys.holder.publicKey === payload.holder),
+        'A selected record belongs to another key.');
+    }
+    const packet = await present(records,challenge,visits.map(s => s.keys.holder));
+    fresh();
+    return packet;
+  });
+}
+
 async function open(state,{wrapper,backup}) {
   const {role,issuer,items} = state;
   safeId(issuer);
@@ -406,7 +455,8 @@ async function open(state,{wrapper,backup}) {
       const p = recordShape(item.record).payload;
       check(p.issuer === issuer && p.list === state.list && p.label === pin.label && p.keyVersion === 1);
     }
-    check(new Set(items.map(i => i.locator)).size === items.length);
+    const current = items.filter(i => i.status === 'active');
+    check(new Set(current.map(i => i.locator)).size === current.length);
   } else {
     check(exact(state,['role','issuer','items','pins','statuses','history']) && items.length <= 32);
     if (items.length) {

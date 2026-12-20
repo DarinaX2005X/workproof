@@ -1,0 +1,109 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { createRequest, WORK_STATEMENT, PAID_STATEMENT } from './core.mjs';
+import { createIssuer, createHolder, presentRecords, unlockVault } from './studio/vault.mjs';
+import { clientCode, explain, makeShare, plainCode, readRequest, readShare, requestText, reviewShare } from './share.mjs';
+
+const accepted = () => ({kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:'Secret launch',
+  amountZat:'18000000',memo:'WP1:' + randomBytes(16).toString('hex')});
+async function world(label = 'Fennel Press', issuer = 'fennel') {
+  const client = await createIssuer({issuer,label});
+  const holder = await createHolder({issuer});
+  const sign = (title,terms = accepted(),extra = {}) => client.issue({accepted:terms,contact:holder.contact(),
+    statement:WORK_STATEMENT,title,work:'Illustration',period:'December 2026',...extra});
+  return {client,holder,sign,records:[await sign('Seed packet drawings'),await sign('Market poster')]};
+}
+const trust = pins => pins.map(pin => ({...pin,source:'Compared by phone'}));
+
+test('a confirmation says nothing about payment unless the client adds it',async () => {
+  const {client,holder,records} = await world();
+  assert.equal(records[0].payload.statement,WORK_STATEMENT);
+  assert.doesNotMatch(JSON.stringify(records),/Secret launch|18000000|WP1:/);
+  const terms = {accepted:accepted(),contact:holder.contact(),title:'Booklet',work:'Layout',period:'2026'};
+  await assert.rejects(client.issue({...terms,statement:PAID_STATEMENT}),/Confirm/);
+  await assert.rejects(client.issue({...terms,statement:WORK_STATEMENT,paid:true}),/Confirm/);
+  await assert.rejects(client.issue({...terms,statement:'Excellent work',paid:true}),/Confirm/);
+});
+
+test('one file is readable without trusting the keys inside it',async () => {
+  const {client,holder,records} = await world();
+  const statuses = await client.snapshot();
+  const request = readRequest(requestText(createRequest('Juniper Row')));
+  const packet = await presentRecords({vaults:[holder],records,request,audience:'Juniper Row',confirmed:true});
+  const share = readShare(new TextEncoder().encode(JSON.stringify(makeShare(packet,statuses,client.pins()))));
+
+  const stranger = await reviewShare(share,{request});
+  assert.equal(stranger.clients.length,1);
+  assert.equal(stranger.clients[0].trust,'unchecked');
+  assert.ok(stranger.findings.every(f => !f.valid));
+  assert.equal(explain(stranger).tone,'unsure');
+  assert.match(explain(stranger).lines[0],/using the name Fennel Press.*not checked/);
+
+  const known = await reviewShare(share,{request,trusted:trust(client.pins())});
+  assert.equal(known.clients[0].jobs,2);
+  assert.equal(known.reason,'verified');
+  assert.equal(explain(known).headline,'2 jobs confirmed by Fennel Press');
+  assert.match(explain(known).lines.join(' '),/repeat work for one client.*nothing about payment/s);
+  const again = await reviewShare(share,{request,trusted:trust(client.pins()),state:known.state});
+  assert.equal(again.reason,'replay');
+
+  const copy = structuredClone(share);
+  copy.presentation.records[0].payload.title = 'Full rebrand';
+  for (const options of [{},{trusted:trust(client.pins())}]) {
+    const altered = await reviewShare(copy,options);
+    assert.equal(explain(altered).tone,'bad');
+    assert.equal(altered.findings[0].status,'invalid-signature');
+  }
+});
+
+test('an impostor with the same name and ID is caught by the known key',async () => {
+  const real = await world(), fake = await world();
+  const share = makeShare(await presentRecords({vaults:[fake.holder],records:fake.records,
+    request:createRequest('Me'),audience:'Me',confirmed:true}),await fake.client.snapshot(),fake.client.pins());
+  const review = await reviewShare(share,{trusted:trust(real.client.pins())});
+  assert.equal(review.findings[0].status,'other-key');
+  assert.match(explain(review).headline,/Do not rely/);
+  const [a,b] = await Promise.all([real,fake].map(x => clientCode(x.client.pins()[0])));
+  assert.match(a,/^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
+  assert.notEqual(a,b);
+  assert.equal(plainCode(a.toLowerCase().replaceAll('-',' ')),a.replaceAll('-',''));
+});
+
+test('a withdrawal known outside the file wins and a correction stays one job',async () => {
+  const {client,holder,sign} = await world();
+  const terms = accepted();
+  const typo = await sign('Wimdow display',terms);
+  const before = await client.snapshot();
+  const share = makeShare({v:1,type:'presentation',network:'testnet',records:[typo],request:null,responses:[]},before,client.pins());
+  const after = await client.revoke(typo.payload.issuance,true);
+  const review = await reviewShare(share,{listed:client.pins(),statuses:after});
+  assert.equal(review.findings[0].status,'revoked');
+  assert.equal(explain(review).headline,'Withdrawn by the client');
+  await assert.rejects(sign('Window display',terms),/withdrawn/);
+  const fixed = await sign('Window display',terms,{reissue:true});
+  assert.equal(fixed.payload.engagement,typo.payload.engagement);
+  assert.notEqual(fixed.payload.slot,typo.payload.slot);
+  const reopened = await unlockVault(await client.seal('a long enough passphrase'),'a long enough passphrase');
+  assert.equal(reopened.records.filter(r => r.status === 'active').length,3);
+  await assert.rejects(sign('Again',terms,{reissue:true}),/already issued/);
+  await assert.rejects(presentRecords({vaults:[await createHolder({issuer:'fennel'})],records:[fixed],
+    request:createRequest('Me'),audience:'Me',confirmed:true}),/another key/);
+  assert.ok(holder);
+});
+
+test('a vault only continues from its own matching status list',async () => {
+  const {client} = await world(), other = await world();
+  const [first] = await client.snapshot();
+  const [second] = await client.snapshot();
+  await assert.rejects(client.follow(first),/does not match/);
+  await assert.rejects(client.follow((await other.client.snapshot())[0]),/another client/);
+  await client.follow(second);
+  assert.equal(client.revision,2);
+});
+
+test('damaged input gets a useful answer',() => {
+  assert.throws(() => readRequest('WPR1.abc'),/incomplete/);
+  assert.throws(() => readShare('{"kind":'),/damaged/);
+  assert.throws(() => readShare('{"kind":"workproof.share.v1"}'),/not a complete/);
+});
