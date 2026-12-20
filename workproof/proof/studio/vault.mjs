@@ -166,9 +166,10 @@ export async function unlockVault(input,password) {
     throw new Error('Unable to unlock this vault. Check the passphrase and use an intact copy.');
   }
 }
-export async function createIssuer({issuer,label}) {
+// A later version is a new key for the same client after the old one was lost.
+export async function createIssuer({issuer,label,keyVersion = 1}) {
   safeId(issuer);
-  const state = {role:'issuer',issuer,label,list:id(),revision:0,items:[]};
+  const state = {role:'issuer',issuer,label,list:id(),revision:0,items:[],...(keyVersion > 1 ? {keyVersion} : {})};
   return open(state,await makeKeys(['issuer','status']));
 }
 export async function createHolder({issuer}) {
@@ -176,8 +177,9 @@ export async function createHolder({issuer}) {
   return open({role:'holder',issuer,items:[],pins:[],statuses:[],history:{}},await makeKeys(['holder']));
 }
 
+const versionOf = state => state.keyVersion ?? 1;
 function issuerPins({state,keys}) {
-  return validatePins([{issuer:state.issuer,label:state.label,keyVersion:1,
+  return validatePins([{issuer:state.issuer,label:state.label,keyVersion:versionOf(state),
     publicKey:keys.issuer.publicKey,statusKey:keys.status.publicKey,
     source:'Direct issuer export. Compare both keys independently.'}]);
 }
@@ -218,7 +220,7 @@ async function issue(session,opts) {
     return structuredClone(existing.record);
   }
   check(state.items.length < 256,'This issuer vault is full.');
-  const record = await issueAcceptance({issuer:state.issuer,label:state.label,keyVersion:1,
+  const record = await issueAcceptance({issuer:state.issuer,label:state.label,keyVersion:versionOf(state),
     list:state.list,holder:h.publicKey,title,work,period,statement,
     engagement:engagement ?? id(),milestone:replaced?.milestone ?? id()},keys.issuer);
   state.items.push({record,status:'active',locator,intent});
@@ -229,7 +231,7 @@ async function publish(session,withdrawal) {
   const entries = state.items.map(item => ({
     slot:item.record.payload.slot,status:item === withdrawal ? 'revoked' : item.status
   }));
-  const result = await signStatus({issuer:state.issuer,keyVersion:1,list:state.list,
+  const result = await signStatus({issuer:state.issuer,keyVersion:versionOf(state),list:state.list,
     revision:state.revision+1,entries},keys.status);
   if (withdrawal) withdrawal.status = 'revoked';
   state.revision++;
@@ -449,13 +451,13 @@ async function open(state,{wrapper,backup}) {
   const keys = await operationalKeys(wrapper,backup,role);
   const session = {state,wrapper,backup,keys,findings:[],busy:false};
   if (role === 'issuer') {
-    check(exact(state,['role','issuer','label','list','revision','items']) &&
+    check(exact(state,['role','issuer','label','list','revision','items',...(Object.hasOwn(state,'keyVersion') ? ['keyVersion'] : [])]) &&
       items.length <= 256 && Number.isSafeInteger(state.revision) && state.revision >= 0);
     const [pin] = issuerPins(session);
     for (const item of items) {
       check(exact(item,['record','locator','intent','status']) && ['active','revoked'].includes(item.status));
       const p = recordShape(item.record).payload;
-      check(p.issuer === issuer && p.list === state.list && p.label === pin.label && p.keyVersion === 1);
+      check(p.issuer === issuer && p.list === state.list && p.label === pin.label && p.keyVersion === pin.keyVersion);
     }
     const current = items.filter(i => i.status === 'active');
     check(new Set(current.map(i => i.locator)).size === current.length);

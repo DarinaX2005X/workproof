@@ -20,6 +20,13 @@ export function init(db) {
       vault TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL,
       since INTEGER NOT NULL
     ) STRICT;
+    -- Keys a client can no longer open. What they signed stays valid.
+    CREATE TABLE IF NOT EXISTS former_signing (
+      uid TEXT NOT NULL, keyVersion INTEGER NOT NULL, label TEXT NOT NULL,
+      publicKey TEXT NOT NULL UNIQUE, statusKey TEXT NOT NULL UNIQUE, list TEXT NOT NULL,
+      vault TEXT NOT NULL, version INTEGER NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL,
+      since INTEGER NOT NULL, PRIMARY KEY(uid,keyVersion)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS freelancer_keys (
       uid TEXT NOT NULL, client TEXT NOT NULL, publicKey TEXT NOT NULL UNIQUE,
       vault TEXT NOT NULL, PRIMARY KEY(uid,client)
@@ -33,6 +40,9 @@ export function init(db) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS confirmations_freelancer ON confirmations(freelancer);
   `);
+  if (!db.prepare('PRAGMA table_info(client_signing)').all().some(c => c.name === 'keyVersion')) {
+    db.exec('ALTER TABLE client_signing ADD COLUMN keyVersion INTEGER NOT NULL DEFAULT 1');
+  }
 }
 
 function transaction(db, work) {
@@ -48,6 +58,12 @@ function transaction(db, work) {
 }
 
 const signing = (db,uid) => db.prepare('SELECT * FROM client_signing WHERE uid=?').get(uid);
+const former = (db,uid) => db.prepare('SELECT * FROM former_signing WHERE uid=? ORDER BY keyVersion').all(uid);
+// The key a stored confirmation was signed with, which may not be the current one.
+function signerOf(db, item) {
+  const {keyVersion} = JSON.parse(item.record).payload, row = signing(db,item.client);
+  return row.keyVersion === keyVersion ? row : former(db,item.client).find(r => r.keyVersion === keyVersion);
+}
 const keyFor = (db,uid,client) => db.prepare('SELECT publicKey,vault FROM freelancer_keys WHERE uid=? AND client=?').get(uid,client);
 const confirmation = (db,job) => db.prepare('SELECT * FROM confirmations WHERE job=?').get(job);
 // Signed records name a client by this random ID, so a shared file never contains
@@ -56,21 +72,20 @@ function issuerOf(db, uid) {
   db.prepare('INSERT OR IGNORE INTO client_ids VALUES (?,?)').run(uid,randomId());
   return db.prepare('SELECT issuer FROM client_ids WHERE uid=?').get(uid).issuer;
 }
-const pinOf = (db,row) => ({issuer:issuerOf(db,row.uid),label:row.label,keyVersion:1,publicKey:row.publicKey,
+const pinOf = (db,row) => ({issuer:issuerOf(db,row.uid),label:row.label,keyVersion:row.keyVersion,publicKey:row.publicKey,
   statusKey:row.statusKey,source:'Listed by this marketplace. The person behind the account is not checked.'});
 const entriesOf = row => new Map(JSON.parse(row.status).payload.entries.map(e => [e.slot,e.status]));
 const withdrawn = (row,item) => entriesOf(row).get(item.slot) !== 'active';
 
 // The name they signed with and nothing else about the account. It never depends
 // on whether the profile is listed.
-function clientView(db, uid) {
-  const row = signing(db,uid);
+function clientView(db, row) {
   return row ? {pin:pinOf(db,row),status:JSON.parse(row.status)} : null;
 }
 function bundle(db, rows) {
   return {
     confirmations:rows.map(row => ({record:JSON.parse(row.record)})),
-    clients:[...new Set(rows.map(row => row.client))].map(uid => clientView(db,uid))
+    clients:[...new Map(rows.map(row => signerOf(db,row)).map(row => [row.publicKey,row])).values()].map(row => clientView(db,row))
   };
 }
 
@@ -82,13 +97,15 @@ export function shown(db, uid) {
 
 // For the two people in an accepted room. The caller checks membership.
 export function roomView(db, job, client, freelancer) {
-  const item = confirmation(db,job);
+  const item = confirmation(db,job), row = item ? signerOf(db,item) : signing(db,client);
   return {
     issuer:issuerOf(db,client),
     contact:keyFor(db,freelancer,client)?.publicKey ?? null,
-    client:clientView(db,client),
+    client:clientView(db,row),
     record:item ? JSON.parse(item.record) : null,
-    state:!item ? 'none' : withdrawn(signing(db,client),item) ? 'withdrawn' : item.state,
+    state:!item ? 'none' : withdrawn(row,item) ? 'withdrawn' : item.state,
+    // False when the client has since lost the key this was signed with.
+    open:!item || row.keyVersion === signing(db,client).keyVersion,
     shown:!!item?.shown
   };
 }
@@ -128,22 +145,26 @@ function saveSigning(db, fail, uid, body, vault, s) {
 async function confirm(ctx, job) {
   const {db,uid,fail} = ctx;
   const body = await ctx.read();
-  const row = signing(db,uid);
+  const held = signing(db,uid);
   const prior = confirmation(db,job.id);
-  if (prior && !withdrawn(row,prior)) fail(409,'You already confirmed this job.');
+  if (prior && !withdrawn(signerOf(db,prior),prior)) fail(409,'You already confirmed this job.');
+  // Starting over needs no old passphrase, because it changes nothing that was
+  // signed before. The new key is shown to everyone as a separate one.
+  const restart = body.newKey === true && !!held;
+  const row = restart ? null : held;
   const contact = keyFor(db,job.freelancer,uid);
   if (!contact) fail(409,'The freelancer has not set up confirmed work yet.');
   const vault = sealed(fail,body.vault);
   const issuer = issuerOf(db,uid);
   let pin = row && pinOf(db,row);
   if (!row) {
-    pin = {issuer,label:body.client?.label,keyVersion:1,publicKey:body.client?.publicKey,
+    pin = {issuer,label:body.client?.label,keyVersion:restart ? held.keyVersion + 1 : 1,publicKey:body.client?.publicKey,
       statusKey:body.client?.statusKey,source:'New client'};
     parsed(fail,() => validatePins([pin]));
     const name = hiddenIn(job.name) ? db.prepare('SELECT alias FROM profiles WHERE uid=?').get(uid)?.alias : job.name;
-    if (pin.label !== name) fail(400,'Sign with the name you used for this job.');
-    if (body.version !== 0) fail(409,'Your signing keys are no longer on this server.');
-    if (db.prepare('SELECT 1 FROM client_signing WHERE label=?').get(pin.label)) {
+    if (pin.label !== (restart ? held.label : name)) fail(400,'Sign with the name you used for this job.');
+    if (body.version !== (restart ? held.version : 0)) fail(409,'Your confirmations changed in another tab. Reload and try again.');
+    if (db.prepare('SELECT 1 FROM client_signing WHERE label=? AND uid<>?').get(pin.label,uid)) {
       fail(409,'Another client already signs confirmations under this name.');
     }
   }
@@ -158,22 +179,31 @@ async function confirm(ctx, job) {
   const s = await checkStatus(ctx,body.status,{issuer,statusKey:pin.statusKey,list,previous:row,adds:[p.slot]});
   const {findings:[found]} = await verifyPresentation(packet,{pins:[pin],statuses:[body.status]});
   if (found.status !== 'active') fail(400,'This confirmation is not signed by this client.');
-  if (prior && p.engagement !== prior.engagement) fail(400,'A correction must concern the same job.');
+  if (prior && !restart && JSON.parse(prior.record).payload.keyVersion === p.keyVersion && p.engagement !== prior.engagement) fail(400,'A correction must concern the same job.');
   transaction(db,() => {
     const latest = confirmation(db,job.id);
     if (latest?.slot !== prior?.slot) fail(409,'You already confirmed this job.');
     if (db.prepare('SELECT 1 FROM confirmations WHERE job<>? AND (slot=? OR issuance=? OR engagement=?)')
       .get(job.id,p.slot,p.issuance,p.engagement)) fail(409,'This confirmation belongs to another job.');
     if (row) saveSigning(db,fail,uid,body,vault,s);
-    else {
+    else if (restart) {
+      const now = signing(db,uid);
+      if (now.version !== held.version || now.keyVersion !== held.keyVersion) fail(409,'Your confirmations changed in another tab. Reload and try again.');
+      if (former(db,uid).concat(now).some(r => [r.publicKey,r.statusKey].some(k => k === pin.publicKey || k === pin.statusKey))) fail(400,'Use new keys.');
+      db.prepare(`INSERT INTO former_signing SELECT uid,keyVersion,label,publicKey,statusKey,list,vault,version,status,revision,since
+        FROM client_signing WHERE uid=?`).run(uid);
+      db.prepare(`UPDATE client_signing SET keyVersion=keyVersion+1,publicKey=?,statusKey=?,list=?,vault=?,version=1,status=?,revision=?,since=?
+        WHERE uid=?`).run(pin.publicKey,pin.statusKey,list,vault,JSON.stringify(body.status),s.revision,Date.now(),uid);
+    } else {
       if (signing(db,uid) || db.prepare('SELECT 1 FROM client_signing WHERE label=? OR publicKey=? OR statusKey=?')
         .get(pin.label,pin.publicKey,pin.statusKey)) fail(409,'Your confirmations changed in another tab. Reload and try again.');
-      db.prepare('INSERT INTO client_signing VALUES (?,?,?,?,?,?,1,?,?,?)').run(uid,pin.label,pin.publicKey,
+      db.prepare(`INSERT INTO client_signing (uid,label,publicKey,statusKey,list,vault,version,status,revision,since)
+        VALUES (?,?,?,?,?,?,1,?,?,?)`).run(uid,pin.label,pin.publicKey,
         pin.statusKey,list,vault,JSON.stringify(body.status),s.revision,Date.now());
     }
     db.prepare(`INSERT INTO confirmations (job,client,freelancer,record,slot,issuance,engagement,state,shown,received)
       VALUES (?,?,?,?,?,?,?,'offered',0,?) ON CONFLICT(job) DO UPDATE SET record=excluded.record,slot=excluded.slot,
-      issuance=excluded.issuance,state='offered',shown=0,received=excluded.received`)
+      issuance=excluded.issuance,engagement=excluded.engagement,state='offered',shown=0,received=excluded.received`)
       .run(job.id,uid,job.freelancer,JSON.stringify(packet.records[0]),p.slot,p.issuance,p.engagement,Date.now());
   });
 }
@@ -182,7 +212,8 @@ async function withdraw(ctx, job) {
   const {db,uid,fail} = ctx;
   const body = await ctx.read();
   const row = signing(db,uid), item = confirmation(db,job.id);
-  if (!item || withdrawn(row,item)) fail(409,'There is no current confirmation to withdraw.');
+  if (!item || withdrawn(signerOf(db,item),item)) fail(409,'There is no current confirmation to withdraw.');
+  if (signerOf(db,item).keyVersion !== row.keyVersion) fail(409,'This was signed with a key you no longer use, so it cannot be withdrawn.');
   const vault = sealed(fail,body.vault);
   const s = await checkStatus(ctx,body.status,{...row,issuer:issuerOf(db,uid),previous:row,stops:[item.slot]});
   transaction(db,() => saveSigning(db,fail,uid,body,vault,s));
@@ -205,9 +236,10 @@ async function addContact(ctx, job) {
   const vault = sealed(fail,body.vault);
   if (typeof body.publicKey !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(body.publicKey)) fail(400,'Invalid key.');
   transaction(db,() => {
-    if (keyFor(db,uid,job.client)) fail(409,'You already receive confirmations from this client.');
+    if (body.newKey !== true && keyFor(db,uid,job.client)) fail(409,'You already receive confirmations from this client.');
     if (db.prepare('SELECT 1 FROM freelancer_keys WHERE publicKey=?').get(body.publicKey)) fail(409,'Use a separate key for each client.');
-    db.prepare('INSERT INTO freelancer_keys (uid,client,publicKey,vault) VALUES (?,?,?,?)').run(uid,job.client,body.publicKey,vault);
+    db.prepare(`INSERT INTO freelancer_keys (uid,client,publicKey,vault) VALUES (?,?,?,?)
+      ON CONFLICT(uid,client) DO UPDATE SET publicKey=excluded.publicKey,vault=excluded.vault`).run(uid,job.client,body.publicKey,vault);
   });
 }
 
@@ -218,7 +250,7 @@ async function receive(ctx, job, accept) {
   transaction(db,() => {
     const item = confirmation(db,job.id);
     if (!item || item.freelancer !== uid) fail(404,'There is no confirmation for this job yet.');
-    if (accept && withdrawn(signing(db,item.client),item)) fail(409,'The client withdrew this confirmation.');
+    if (accept && withdrawn(signerOf(db,item),item)) fail(409,'The client withdrew this confirmation.');
     if (item.state !== (accept ? 'offered' : 'accepted')) fail(409,accept ? 'You already accepted this.' : 'Accept the confirmation first.');
     if (accept && body.slot !== item.slot) fail(409,'The client replaced this confirmation. Read the new one first.');
     db.prepare("UPDATE confirmations SET state='accepted',shown=? WHERE job=?").run(Number(body.shown),job.id);
@@ -234,9 +266,9 @@ export function handlePublic({db,path,method,send,fail}) {
   if (id === undefined) return false;
   if (method !== 'GET') fail(405,'Method not allowed');
   const uid = db.prepare('SELECT uid FROM client_ids WHERE issuer=?').get(id)?.uid;
-  const client = uid ? clientView(db,uid) : null;
+  const client = uid ? clientView(db,signing(db,uid)) : null;
   if (!client) fail(404,'This marketplace does not know that client.');
-  send(200,{client});
+  send(200,{client,former:former(db,uid).map(row => clientView(db,row))});
   return true;
 }
 
@@ -261,7 +293,8 @@ export async function handle(ctx) {
   }
   if (path === '/api/signing' && method === 'GET') {
     const row = signing(db,uid);
-    send(200,{signing:row ? {client:clientView(db,uid),vault:JSON.parse(row.vault),version:row.version} : null});
+    send(200,{signing:row ? {client:clientView(db,row),vault:JSON.parse(row.vault),version:row.version,
+      former:former(db,uid).map(r => clientView(db,r))} : null});
     return true;
   }
   if (path === '/api/signing/renew' && method === 'POST') {

@@ -60,17 +60,18 @@ async function start(t) {
     return {holder,body:{publicKey:holder.contact().publicKey,vault:await holder.seal(passphrase)}};
   }
   // What the browser does for a client, with a hook to misbehave.
-  async function sign(client,path,freelancer,{vault,title = 'Poster series',change = x => x,reissue,version} = {}) {
+  async function sign(client,path,freelancer,{vault,title = 'Poster series',change = x => x,reissue,version,newKey} = {}) {
     const {room:r,job} = await client(path);
     const current = (await client('signing')).signing;
+    if (newKey) vault = await createIssuer({issuer:r.confirmation.issuer,label:current.client.pin.label,keyVersion:current.client.pin.keyVersion + 1});
     vault ??= current ? await unlockVault(current.vault,passphrase) : await createIssuer({issuer:r.confirmation.issuer,label:job.client});
-    if (current) await vault.follow(current.client.status);
+    if (current && !newKey) await vault.follow(current.client.status);
     const record = await vault.issue({confirmed:true,paid:false,title,work:'Print design',period:'December 2026',reissue,
       contact:{kind:'workproof.holder.v1',chain:'test',issuer:r.confirmation.issuer,publicKey:r.confirmation.contact},
       accepted:{kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:job.title,amountZat:'14000000',memo:'WP1:' + r.locator}});
     const [status] = await vault.snapshot();
     const [{label,publicKey,statusKey}] = vault.pins();
-    return change({record,status,vault:await vault.seal(passphrase),version:version ?? current?.version ?? 0,client:{label,publicKey,statusKey}},vault);
+    return change({record,status,vault:await vault.seal(passphrase),version:version ?? current?.version ?? 0,client:{label,publicKey,statusKey},...(newKey ? {newKey} : {})},vault);
   }
   const sql = (query,...values) => {
     const db = new DatabaseSync(join(dir,'workproof.sqlite'));
@@ -253,6 +254,40 @@ test('one account keeps one public name once it has posted, applied or signed',a
   const offer = await w.sign(client,path,artist);
   await client(path + '/confirmation',{...offer,client:{...offer.client,label:'Second Name'}},400);
   await client(path + '/confirmation',offer);
+});
+
+test('after a lost passphrase a client starts a new key that is never passed off as the old one',async t => {
+  const w = await start(t);
+  const client = await w.account('client','Alpine Press'), artist = await w.account('artist','Mika'), other = await w.account('other','Nosy');
+  const first = await w.room(client,artist,'One'), second = await w.room(client,artist,'Two');
+  await artist(first + '/contact',(await w.contact(artist,first)).body);
+  const old = await w.sign(client,first,artist);
+  await client(first + '/confirmation',old);
+  await artist(first + '/confirmation/accept',{slot:old.record.payload.slot,shown:true});
+  const fresh = await w.sign(client,second,artist,{title:'Second job',newKey:true});
+  await artist(second + '/confirmation',fresh,403);
+  await client(second + '/confirmation',{...fresh,version:99},409);
+  await client(second + '/confirmation',{...fresh,newKey:undefined},400); // Never silently.
+  await client(second + '/confirmation',fresh);
+  await artist(second + '/confirmation/accept',{slot:fresh.record.payload.slot,shown:true});
+  const seen = await other('people/' + artist.id + '/confirmations');
+  const {findings} = await check(seen);
+  assert.deepEqual(findings.map(f => f.status),['active','active']); // The old one stays valid.
+  assert.deepEqual(groupWork(findings).map(g => [g.keyVersion,g.jobs]),[[2,1],[1,1]]);
+  const {room} = await client(first);
+  assert.deepEqual([room.confirmation.state,room.confirmation.open],['accepted',false]);
+  await client(first + '/confirmation/withdraw',fresh,409);
+  const lookup = await w.visitor()('clients/' + room.confirmation.issuer);
+  assert.deepEqual([lookup.client.pin.keyVersion,lookup.former.map(f => f.pin.keyVersion)],[2,[1]]);
+  // The freelancer can replace a lost key too, for future jobs only.
+  const key = (await w.contact(artist,second)).body;
+  await other(second + '/contact',{...key,newKey:true},404);
+  await artist(second + '/contact',key,409);
+  await artist(second + '/contact',{...key,newKey:true});
+  assert.equal((await artist(second)).room.confirmation.contact,key.publicKey);
+  const third = await w.room(client,artist,'Three');
+  await client(third + '/confirmation',await w.sign(client,third,artist));
+  assert.equal((await check(await other('people/' + artist.id + '/confirmations'))).valid,2);
 });
 
 test('a hidden, missing or unknown client looks the same to everyone',async t => {
