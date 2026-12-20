@@ -48,12 +48,12 @@
           ${action("editProfile","Edit profile","secondary")}
           <span>${p.visible ? "Listed in search" : "Private profile"}</span></div>
       </section>
-      <div class="g-tabs"><div><h2>Portfolio</h2>${action("proof","Check a record")}</div>
+      <div class="g-tabs"><div><h2>Portfolio</h2>${activity.length?action("history","My contracts"):""}</div>
         ${action("add",UI.icon("plus")+" Add project")}</div>
       ${projects.length ? `<div class="g-grid">${projects.map(card).join("")}</div>`
         : `<section class="g-empty"><h2>What have you made?</h2>
           <p>Add a project with text, an image or a video. You decide when to show it on your profile.</p></section>`}
-      ${activity.length ? `<section class="g-history">
+      ${activity.length ? `<section class="g-history" tabindex="-1">
         <h2>Your contracts</h2>
         <p>Private to your account. Client acceptance records delivery. Check payment separately in Zingo.</p>
         ${activity.map(job=>`<button class="g-contract" data-go="/jobs/${esc(job.id)}">
@@ -119,7 +119,7 @@
     switch (button.dataset.gallery) {
       case "jobs": return UI.go("/jobs");
       case "profile": return UI.go("/profile");
-      case "proof": return UI.go("/proof/reader/");
+      case "history": return document.querySelector(".g-history")?.focus();
       case "avatar": return UI.editAvatar();
       case "editProfile": return UI.editProfile();
       case "detail": return UI.go("/portfolio/"+encodeURIComponent(id));

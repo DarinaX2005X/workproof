@@ -31,7 +31,7 @@ dialog:has(.pe-form){width:min(652px,94vw);padding:28px 32px;overscroll-behavior
 }
 .pe-form input[name=projectTitle],.pe-form textarea{display:block;width:100%;margin-top:5px;font-size:16px;line-height:1.4}
 .pe-form input[name=projectTitle]{padding-block:9px}
-.pe-form textarea{font-family:var(--sans);font-weight:400}
+.pe-form textarea{font-family:var(--sans);font-weight:400;padding:9px 11px}
 .pe-form [role=status]{font-size:14px}
 .pe-form footer{z-index:1}
 .pe-form button[data-add] .ico{width:18px}

@@ -95,3 +95,5 @@
 .g-contract b,.g-contract small{display:block;overflow-wrap:anywhere}.g-contract small{color:var(--muted)}
 .g-contract span+span{color:var(--toast-ink);font-weight:600;font-size:14px}
 @media(max-width:480px){.g-contract{grid-template-columns:1fr auto}.g-contract span+span{grid-row:2}.g-contract svg{grid-row:1/3;grid-column:2}}
+
+.g-history{scroll-margin-block:32px}.g-history:focus{outline:none}
