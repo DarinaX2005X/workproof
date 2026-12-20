@@ -90,11 +90,14 @@ function amount(units) {
 const jobQuery = `
   SELECT j.*, CASE WHEN r.job IS NULL THEN 'open'
                    WHEN j.owner=:viewer OR r.freelancer=:viewer THEN r.stage ELSE 'closed' END AS stage,
-         EXISTS(SELECT 1 FROM market_applications a WHERE a.job=j.id AND a.applicant=:viewer) AS applied
+         EXISTS(SELECT 1 FROM market_applications a WHERE a.job=j.id AND a.applicant=:viewer) AS applied,
+         j.owner=:viewer AS mine
   FROM market_jobs j LEFT JOIN market_rooms r ON r.job=j.id`;
 
-function jobView({id,owner,client,title,skill,brief,zats,due,stage,applied}) {
-  return {id,owner,client,title,skill,brief,amount:amount(zats),due,stage,applied:!!applied};
+// The account behind a posting stays private. Its ID would connect the name used
+// here with the name the same person uses today.
+function jobView({id,owner,client,title,skill,brief,zats,due,stage,applied,mine}) {
+  return {id,owner:mine ? owner : null,client,title,skill,brief,amount:amount(zats),due,stage,applied:!!applied};
 }
 
 function findJob({db,uid,fail}, id) {
@@ -106,6 +109,7 @@ function findJob({db,uid,fail}, id) {
 }
 
 function readJob({db,uid}, job) {
+  const {owner} = db.prepare('SELECT owner FROM market_jobs WHERE id=?').get(job.id);
   const applications = db.prepare(`
     SELECT id,applicant,profile,message,zats FROM market_applications
     WHERE job=? AND (applicant=? OR ?) ORDER BY rowid`
@@ -116,7 +120,7 @@ function readJob({db,uid}, job) {
   const r = db.prepare('SELECT * FROM market_rooms WHERE job=? AND (freelancer=? OR ?)')
     .get(job.id,uid,Number(job.owner === uid));
   const room = r ? {
-    client:job.owner, freelancer:r.freelancer, revision:r.revision, stage:r.stage,
+    client:owner === uid ? owner : null, freelancer:r.freelancer, revision:r.revision, stage:r.stage,
     amount:amount(r.zats), due:r.due, scope:r.scope, milestones:JSON.parse(r.milestones),
     clientAgreed:!!r.clientAgreed, freelancerAgreed:!!r.freelancerAgreed,
     delivery:r.delivery, feedback:r.feedback, paymentName:r.paymentName, locator:r.locator,
@@ -126,7 +130,7 @@ function readJob({db,uid}, job) {
       FROM market_deliveries d LEFT JOIN market_reviews v USING(job,number)
       WHERE d.job=? ORDER BY d.number`).all(job.id),
     messages:db.prepare('SELECT role,text FROM market_messages WHERE job=? ORDER BY seq').all(job.id),
-    confirmation:confirmations.roomView(db,job.id,job.owner,r.freelancer)
+    confirmation:confirmations.roomView(db,job.id,owner,r.freelancer)
   } : null;
   return {job,applications,room};
 }

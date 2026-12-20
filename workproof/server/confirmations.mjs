@@ -1,16 +1,19 @@
 // Client confirmations inside the marketplace. The server stores signed public
 // statements, signed status lists and vaults it cannot open. It checks what it
 // stores, and every browser checks it again.
-import {WORK_STATEMENT, present, validatePins, validateStatuses, verifyPresentation, verifyStatus} from '../proof/core.mjs';
+import {id as randomId, WORK_STATEMENT, present, validatePins, validateStatuses, verifyPresentation, verifyStatus} from '../proof/core.mjs';
 import {validateVault} from '../proof/studio/vault.mjs';
 
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const jobPattern = new RegExp(`^/api/jobs/(${uuid})/(contact|confirmation(?:/(?:accept|show|withdraw))?)$`);
-const clientPattern = new RegExp(`^/api/clients/(${uuid})$`);
+const clientPattern = /^\/api\/clients\/(.*)$/;
 const personPattern = new RegExp(`^/api/people/(${uuid})/confirmations$`);
 
 export function init(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS client_ids (
+      uid TEXT PRIMARY KEY, issuer TEXT NOT NULL UNIQUE
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS client_signing (
       uid TEXT PRIMARY KEY, label TEXT NOT NULL COLLATE NOCASE UNIQUE,
       publicKey TEXT NOT NULL UNIQUE, statusKey TEXT NOT NULL UNIQUE, list TEXT NOT NULL,
@@ -47,17 +50,22 @@ function transaction(db, work) {
 const signing = (db,uid) => db.prepare('SELECT * FROM client_signing WHERE uid=?').get(uid);
 const keyFor = (db,uid,client) => db.prepare('SELECT publicKey,vault FROM freelancer_keys WHERE uid=? AND client=?').get(uid,client);
 const confirmation = (db,job) => db.prepare('SELECT * FROM confirmations WHERE job=?').get(job);
-const pinOf = row => ({issuer:row.uid,label:row.label,keyVersion:1,publicKey:row.publicKey,
+// Signed records name a client by this random ID. The account ID would lead from
+// an old signed name to whatever the same person calls themselves today.
+function issuerOf(db, uid) {
+  db.prepare('INSERT OR IGNORE INTO client_ids VALUES (?,?)').run(uid,randomId());
+  return db.prepare('SELECT issuer FROM client_ids WHERE uid=?').get(uid).issuer;
+}
+const pinOf = (db,row) => ({issuer:issuerOf(db,row.uid),label:row.label,keyVersion:1,publicKey:row.publicKey,
   statusKey:row.statusKey,source:'Listed by this marketplace. The person behind the account is not checked.'});
 const entriesOf = row => new Map(JSON.parse(row.status).payload.entries.map(e => [e.slot,e.status]));
 const withdrawn = (row,item) => entriesOf(row).get(item.slot) !== 'active';
 
+// The name they signed with and nothing about the account behind it. A renamed
+// or hidden profile must not show up next to the old name.
 function clientView(db, uid) {
   const row = signing(db,uid);
-  if (!row) return null;
-  const profile = db.prepare('SELECT alias,visible FROM profiles WHERE uid=?').get(uid);
-  return {pin:pinOf(row),status:JSON.parse(row.status),since:row.since,
-    alias:profile?.alias ?? row.label,listed:!!profile?.visible};
+  return row ? {pin:pinOf(db,row),status:JSON.parse(row.status)} : null;
 }
 function bundle(db, rows) {
   return {
@@ -76,6 +84,7 @@ export function shown(db, uid) {
 export function roomView(db, job, client, freelancer) {
   const item = confirmation(db,job);
   return {
+    issuer:issuerOf(db,client),
     contact:keyFor(db,freelancer,client)?.publicKey ?? null,
     client:clientView(db,client),
     record:item ? JSON.parse(item.record) : null,
@@ -91,9 +100,9 @@ function parsed(fail, work) {
 
 // Every accepted list must be newer, signed by this client and complete. Slots
 // in stops become withdrawn and slots in adds appear. Nothing else may change.
-async function checkStatus({fail}, status, {uid,statusKey,list,previous,adds = [],stops = []}) {
+async function checkStatus({fail}, status, {issuer,statusKey,list,previous,adds = [],stops = []}) {
   const s = parsed(fail,() => validateStatuses([status])[0].payload);
-  if (s.issuer !== uid || s.list !== list || s.issuedAt > Date.now() + 120000 ||
+  if (s.issuer !== issuer || s.list !== list || s.issuedAt > Date.now() + 120000 ||
       !await verifyStatus(status,statusKey)) fail(400,'The status list is not signed by this client.');
   if (previous && s.revision <= JSON.parse(previous.status).payload.revision) {
     fail(409,'Your confirmations changed in another tab. Reload and try again.');
@@ -125,16 +134,20 @@ async function confirm(ctx, job) {
   const contact = keyFor(db,job.freelancer,uid);
   if (!contact) fail(409,'The freelancer has not set up confirmed work yet.');
   const vault = sealed(fail,body.vault);
-  let pin = row && pinOf(row);
+  const issuer = issuerOf(db,uid);
+  let pin = row && pinOf(db,row);
   if (!row) {
-    const alias = db.prepare('SELECT alias FROM profiles WHERE uid=?').get(uid)?.alias;
-    pin = {issuer:uid,label:body.client?.label,keyVersion:1,publicKey:body.client?.publicKey,
+    pin = {issuer,label:body.client?.label,keyVersion:1,publicKey:body.client?.publicKey,
       statusKey:body.client?.statusKey,source:'New client'};
     parsed(fail,() => validatePins([pin]));
-    if (pin.label !== alias) fail(400,'Sign with the name on your profile.');
+    // The name in this contract, not a later one the freelancer has never seen.
+    if (pin.label !== job.name) fail(400,'Sign with the name you used for this job.');
     if (body.version !== 0) fail(409,'Your signing keys are no longer on this server.');
     if (db.prepare('SELECT 1 FROM client_signing WHERE label=?').get(pin.label)) {
-      fail(409,'Another client already signs confirmations under this name. Change your profile name first.');
+      fail(409,'Another client already signs confirmations under this name.');
+    }
+    if (db.prepare('SELECT 1 FROM profiles WHERE alias=? COLLATE NOCASE AND uid<>?').get(pin.label,uid)) {
+      fail(409,'You gave up this name and another account uses it now, so you cannot sign with it.');
     }
   }
   const packet = await Promise.resolve().then(() => present([body.record])).catch(() => fail(400,'The signed data is incomplete or invalid.'));
@@ -145,7 +158,7 @@ async function confirm(ctx, job) {
     fail(400,'Keep the payment reference out of the public words.');
   }
   const list = row ? row.list : p.list;
-  const s = await checkStatus(ctx,body.status,{uid,statusKey:pin.statusKey,list,previous:row,adds:[p.slot]});
+  const s = await checkStatus(ctx,body.status,{issuer,statusKey:pin.statusKey,list,previous:row,adds:[p.slot]});
   const {findings:[found]} = await verifyPresentation(packet,{pins:[pin],statuses:[body.status]});
   if (found.status !== 'active') fail(400,'This confirmation is not signed by this client.');
   if (prior && p.engagement !== prior.engagement) fail(400,'A correction must concern the same job.');
@@ -174,7 +187,7 @@ async function withdraw(ctx, job) {
   const row = signing(db,uid), item = confirmation(db,job.id);
   if (!item || withdrawn(row,item)) fail(409,'There is no current confirmation to withdraw.');
   const vault = sealed(fail,body.vault);
-  const s = await checkStatus(ctx,body.status,{...row,previous:row,stops:[item.slot]});
+  const s = await checkStatus(ctx,body.status,{...row,issuer:issuerOf(db,uid),previous:row,stops:[item.slot]});
   transaction(db,() => saveSigning(db,fail,uid,body,vault,s));
 }
 
@@ -204,13 +217,16 @@ async function receive(ctx, job, accept) {
   });
 }
 
-// Account-free. A reader who already has a file can ask which account uses a
-// client ID and whether that client has taken anything back.
+// Account-free. A reader who already has a file can ask for that client's keys
+// and whether they took anything back. The ID is random and 128 bits long, so it
+// cannot be guessed. An ID that exists but never signed looks like any other
+// unknown ID, and the state of the account's profile never changes the answer.
 export function handlePublic({db,path,method,send,fail}) {
   const id = clientPattern.exec(path)?.[1];
-  if (!id) return false;
+  if (id === undefined) return false;
   if (method !== 'GET') fail(405,'Method not allowed');
-  const client = clientView(db,id);
+  const uid = db.prepare('SELECT uid FROM client_ids WHERE issuer=?').get(id)?.uid;
+  const client = uid ? clientView(db,uid) : null;
   if (!client) fail(404,'This marketplace does not know that client.');
   send(200,{client});
   return true;
@@ -231,7 +247,7 @@ export async function handle(ctx) {
     const list = bundle(db,rows);
     list.confirmations = rows.map((row,i) => ({...list.confirmations[i],job:row.job,title:row.title,state:row.state,shown:!!row.shown}));
     list.keys = db.prepare('SELECT client,publicKey,vault FROM freelancer_keys WHERE uid=? ORDER BY rowid').all(uid)
-      .map(row => ({...row,vault:JSON.parse(row.vault)}));
+      .map(({client,publicKey,vault}) => ({issuer:issuerOf(db,client),publicKey,vault:JSON.parse(vault)}));
     send(200,list);
     return true;
   }
@@ -244,7 +260,7 @@ export async function handle(ctx) {
   if (!match) return false;
   if (method !== 'POST') fail(405,'Method not allowed');
   const [,id,action] = match;
-  const job = db.prepare(`SELECT j.id,j.owner AS client,r.freelancer,r.stage,r.locator FROM market_jobs j
+  const job = db.prepare(`SELECT j.id,j.owner AS client,j.client AS name,r.freelancer,r.stage,r.locator FROM market_jobs j
     JOIN market_rooms r ON r.job=j.id WHERE j.id=?`).get(id);
   if (!job || ![job.client,job.freelancer].includes(uid)) fail(404,'Project not found.');
   const actor = ['confirmation','confirmation/withdraw'].includes(action) ? 'client' : 'freelancer';

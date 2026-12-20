@@ -65,7 +65,8 @@ test('two accounts negotiate, deliver, revise and accept with optimistic concurr
   await call(client,url+'/hire',{applicationId:a.id});
   await profile(worker,'New alias','changed.zcash');
   const start = await room(worker);
-  assert.equal(start.client,client);
+  assert.equal(start.client,null); // The account behind the contract name stays private.
+  assert.equal((await room(client)).client,client);
   assert.equal(start.freelancer,worker);
   assert.equal(start.amount,proposal.amount);
   assert.equal(start.revision,0);

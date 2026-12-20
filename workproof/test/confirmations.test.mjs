@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { createServer } from '../server/main.mjs';
 import { PAID_STATEMENT, present, verifyPresentation } from '../proof/core.mjs';
 import { createHolder, createIssuer, unlockVault } from '../proof/studio/vault.mjs';
@@ -37,7 +38,7 @@ async function start(t) {
   async function account(handle,alias,visible = true) {
     const api = visitor();
     const {id} = await api('register',{handle,password:randomUUID()},201);
-    const rename = name => api('me',{alias:name,role:'Artist',skills:['Print'],avatar:'noa',visible,showName:false,zns:'',bio:''},200,'PUT');
+    const rename = (name,listed = visible) => api('me',{alias:name,role:'Artist',skills:['Print'],avatar:'noa',visible:listed,showName:false,zns:'',bio:''},200,'PUT');
     await rename(alias);
     return Object.assign(api,{id,alias,rename});
   }
@@ -54,24 +55,28 @@ async function start(t) {
     if (accept) await act(client,'accept');
     return path;
   }
-  async function contact(freelancer,client) {
-    const holder = await createHolder({issuer:client.id});
+  async function contact(freelancer,path) {
+    const holder = await createHolder({issuer:(await freelancer(path)).room.confirmation.issuer});
     return {holder,body:{publicKey:holder.contact().publicKey,vault:await holder.seal(passphrase)}};
   }
   // What the browser does for a client, with a hook to misbehave.
   async function sign(client,path,freelancer,{vault,title = 'Poster series',change = x => x,reissue,version} = {}) {
     const {room:r,job} = await client(path);
     const current = (await client('signing')).signing;
-    vault ??= current ? await unlockVault(current.vault,passphrase) : await createIssuer({issuer:client.id,label:client.alias});
+    vault ??= current ? await unlockVault(current.vault,passphrase) : await createIssuer({issuer:r.confirmation.issuer,label:job.client});
     if (current) await vault.follow(current.client.status);
     const record = await vault.issue({confirmed:true,paid:false,title,work:'Print design',period:'December 2026',reissue,
-      contact:{kind:'workproof.holder.v1',chain:'test',issuer:client.id,publicKey:r.confirmation.contact},
+      contact:{kind:'workproof.holder.v1',chain:'test',issuer:r.confirmation.issuer,publicKey:r.confirmation.contact},
       accepted:{kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:job.title,amountZat:'14000000',memo:'WP1:' + r.locator}});
     const [status] = await vault.snapshot();
     const [{label,publicKey,statusKey}] = vault.pins();
     return change({record,status,vault:await vault.seal(passphrase),version:version ?? current?.version ?? 0,client:{label,publicKey,statusKey}},vault);
   }
-  return {visitor,account,room,contact,sign};
+  const sql = (query,...values) => {
+    const db = new DatabaseSync(join(dir,'workproof.sqlite'));
+    try { db.prepare(query).run(...values); } finally { db.close(); }
+  };
+  return {sql,visitor,account,room,contact,sign};
 }
 const check = ({confirmations,clients}) => present(confirmations.map(c => c.record)).then(packet =>
   verifyPresentation(packet,{pins:clients.map(c => c.pin),statuses:clients.map(c => c.status)}));
@@ -81,7 +86,8 @@ test('only the client confirms, only the freelancer accepts and shows, and outsi
   const client = await w.account('client','Fennel Press'), artist = await w.account('artist','Mika');
   const other = await w.account('other','Nosy'), visitor = w.visitor();
   const path = await w.room(client,artist,'Unannounced launch'), url = path + '/confirmation';
-  const {body:key} = await w.contact(artist,client);
+  const {body:key} = await w.contact(artist,path);
+  const {room:{confirmation:{issuer}}} = await client(path);
 
   await client(path + '/contact',key,403);
   await other(path + '/contact',key,404);
@@ -120,7 +126,7 @@ test('only the client confirms, only the freelancer accepts and shows, and outsi
   assert.deepEqual((await other('confirmations')).keys,[]);
   for (const route of ['signing','confirmations','people/' + artist.id + '/confirmations']) await visitor(route,undefined,401);
 
-  const known = await visitor('clients/' + client.id);
+  const known = await visitor('clients/' + issuer);
   assert.equal(known.client.pin.label,'Fennel Press');
   assert.doesNotMatch(JSON.stringify(known),/ciphertext|Poster series|Mika/);
   await visitor('clients/' + artist.id,undefined,404);
@@ -131,7 +137,7 @@ test('two jobs from one client are repeat work and a comparing client sees only 
   const client = await w.account('client','Fennel Press'), artist = await w.account('artist','Mika',false);
   const buyer = await w.account('buyer','Juniper Row'), rival = await w.account('rival','Tai');
   const first = await w.room(client,artist,'One'), second = await w.room(client,artist,'Two');
-  await artist(first + '/contact',(await w.contact(artist,client)).body);
+  await artist(first + '/contact',(await w.contact(artist,first)).body);
   for (const [path,title] of [[first,'Seed packets'],[second,'Market poster']]) {
     const offer = await w.sign(client,path,artist,{title});
     await client(path + '/confirmation',offer);
@@ -157,7 +163,7 @@ test('withdrawal reaches everyone, cannot be undone by a later list and allows a
   const w = await start(t);
   const client = await w.account('client','Fennel Press'), artist = await w.account('artist','Mika');
   const path = await w.room(client,artist,'One'), url = path + '/confirmation';
-  await artist(path + '/contact',(await w.contact(artist,client)).body);
+  await artist(path + '/contact',(await w.contact(artist,path)).body);
   const offer = await w.sign(client,path,artist,{title:'Wimdow display'});
   await client(url,offer);
   await artist(url + '/accept',{slot:offer.record.payload.slot,shown:true});
@@ -192,14 +198,14 @@ test('a confirmation cannot claim a payment, precede acceptance or borrow a name
   const w = await start(t);
   const client = await w.account('client','Fennel Press'), artist = await w.account('artist','Mika');
   const early = await w.room(client,artist,'Early',false);
-  await artist(early + '/contact',(await w.contact(artist,client)).body);
+  await artist(early + '/contact',(await w.contact(artist,early)).body);
   await client(early + '/confirmation',{},409);
   const path = await w.room(client,artist,'Done');
   const good = await w.sign(client,path,artist);
-  const vault = await createIssuer({issuer:client.id,label:client.alias});
   const {room} = await client(path);
+  const vault = await createIssuer({issuer:room.confirmation.issuer,label:client.alias});
   const record = await vault.issue({confirmed:true,paid:true,title:'Poster',work:'Print',period:'2026',
-    contact:{kind:'workproof.holder.v1',chain:'test',issuer:client.id,publicKey:room.confirmation.contact},
+    contact:{kind:'workproof.holder.v1',chain:'test',issuer:room.confirmation.issuer,publicKey:room.confirmation.contact},
     accepted:{kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:'x',amountZat:'5',memo:'WP1:' + room.locator}});
   assert.equal(record.payload.statement,PAID_STATEMENT);
   await client(path + '/confirmation',{...good,record},400);
@@ -207,6 +213,64 @@ test('a confirmation cannot claim a payment, precede acceptance or borrow a name
   await client.rename('Renamed Press');
   const copycat = await w.account('copycat','Fennel Press');
   const theirs = await w.room(copycat,artist,'Fake');
-  await artist(theirs + '/contact',(await w.contact(artist,copycat)).body);
+  await artist(theirs + '/contact',(await w.contact(artist,theirs)).body);
   await copycat(theirs + '/confirmation',await w.sign(copycat,theirs,artist),409);
+});
+
+test('a later name never appears next to the name a client signed with',async t => {
+  const w = await start(t);
+  const client = await w.account('client','Alpine Press'), artist = await w.account('artist','Mika');
+  const other = await w.account('other','Nosy'), visitor = w.visitor();
+  const path = await w.room(client,artist,'One'), unsigned = await w.room(client,artist,'Two');
+  const {room:{confirmation:{issuer}}} = await artist(path);
+  const unknown = async api => {
+    const replies = [];
+    for (const id of [issuer,'AAAAAAAAAAAAAAAAAAAAAA',client.id,other.id,'%20','']) replies.push(await api('clients/' + id,undefined,404));
+    return new Set(replies.map(r => JSON.stringify(r)));
+  };
+  // A client who never signed looks exactly like one who never existed.
+  for (const api of [visitor,other]) assert.equal((await unknown(api)).size,1);
+
+  await artist(path + '/contact',(await w.contact(artist,path)).body);
+  await client.rename('Quiet Harbour',false); // Renamed and hidden before signing for the first time.
+  const offer = await w.sign(client,path,artist);
+  assert.equal(offer.client.label,'Alpine Press');
+  await client(path + '/confirmation',offer);
+  await artist(path + '/confirmation/accept',{slot:offer.record.payload.slot,shown:true});
+
+  const views = async () => {
+    const seen = [];
+    for (const api of [artist,other]) {
+      seen.push(await api('people/' + artist.id + '/confirmations'),await api('jobs'));
+    }
+    seen.push(await artist(path),await artist(unsigned),await artist('confirmations'),await visitor('clients/' + issuer));
+    return JSON.stringify(seen);
+  };
+  const hidden = await views();
+  assert.match(hidden,/Alpine Press/);
+  for (const listed of [false,true]) {
+    for (const name of ['Quiet Harbour','Third Name']) {
+      await client.rename(name,listed);
+      const now = await views();
+      assert.doesNotMatch(now,/Quiet Harbour|Third Name/);
+      assert.ok(!now.includes(client.id),'the account ID would lead to the new name');
+      assert.equal(now,hidden);
+    }
+  }
+  // Removing the profile changes nothing either. The signed name stands alone.
+  w.sql('DELETE FROM profiles WHERE uid=?',client.id);
+  assert.equal(await views(),hidden);
+  await other('people/' + client.id,undefined,404);
+  assert.deepEqual(await other('people/' + client.id + '/confirmations',undefined,404),
+    await other('people/' + randomUUID() + '/confirmations',undefined,404));
+});
+
+test('a first signature cannot take a name that now belongs to someone else',async t => {
+  const w = await start(t);
+  const client = await w.account('client','Fennel Press'), artist = await w.account('artist','Mika');
+  const path = await w.room(client,artist,'One');
+  await artist(path + '/contact',(await w.contact(artist,path)).body);
+  await client.rename('Other Name');
+  await w.account('second','Fennel Press');
+  await client(path + '/confirmation',await w.sign(client,path,artist),409);
 });
