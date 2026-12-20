@@ -1,3 +1,5 @@
+<p align="center"><a href="https://www.youtube.com/watch?v=Qnvlc938yyo"><strong>Watch the full demo on YouTube · 1080p</strong></a></p>
+
 <p align="center">
   <a href="https://workproof-zec.vercel.app/"><img src="docs/workproof/screens/hero.png" width="100%" alt="Workproof, a freelance marketplace for people who work under a pseudonym"></a>
 </p>
@@ -11,7 +13,7 @@
 
 <p align="center">
   <a href="https://workproof-zec.vercel.app/"><strong>Open the live demo</strong></a> ·
-  <a href="#8-demo">Watch the film</a> ·
+  <a href="#8-demo">Embedded video</a> ·
   <a href="https://workproof-zec.vercel.app/proof/check/">Check a work history</a> ·
   <a href="docs/workproof/check-payments.md">Check the testnet payments</a> ·
   <a href="#4-installation">Run locally</a>
@@ -167,6 +169,8 @@ The first command uses Bash syntax. The browser journey signs up, hires, deliver
 [Full trust and data notes](workproof/README.md#what-a-confirmation-proves) · [File format and verification rules](workproof/proof/README.md)
 
 ## 8. Demo
+
+[Watch the full demo on YouTube in 1080p](https://www.youtube.com/watch?v=Qnvlc938yyo)
 
 **Application:** [workproof-zec.vercel.app](https://workproof-zec.vercel.app/)
 
