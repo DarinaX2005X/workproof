@@ -1,0 +1,13 @@
+{
+  "name": "workproof-hosted",
+  "private": true,
+  "type": "module",
+  "description": "Static browser build of the Workproof demo. Not part of the product.",
+  "scripts": {"build": "node prepare.mjs"},
+  "dependencies": {
+    "@noble/hashes": "^1.8.0",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.25.0",
+    "sql.js": "^1.13.0"
+  }
+}
