@@ -18,7 +18,7 @@
 
 [![Three applicants side by side with the work their clients confirmed](docs/workproof/screens/applicants.png)](https://workproof-zec.vercel.app/)
 
-**Try it in two minutes.** Open the [live demo](https://workproof-zec.vercel.app/?login) and choose **Juniper Row**. Under **Post a job**, open the job with three applicants and compare what their clients confirmed. Then open [Check a work history](https://workproof-zec.vercel.app/proof/check/) and try the three example files: an intact one, one with a changed line, and one saved before the client took a confirmation back.
+**Try it in two minutes.** Open the [live demo](https://workproof-zec.vercel.app/?login) and choose **Juniper Row**. Under **Post a job**, open the job with three applicants and compare what their clients confirmed. Then follow [two jobs for one client](#two-jobs-one-client-no-invoice) and check them as the next client would, with no account.
 
 The people in the demo are fictional. The signatures are real and are checked in your browser. The demo runs the project's own server code inside the page, so nothing you type leaves your browser. For separate accounts on a real server, [run it locally](#4-installation) with one command.
 
@@ -54,11 +54,43 @@ Workproof is a freelance marketplace where that history belongs to the freelance
 
 **It works outside the marketplace.** The freelancer saves one file. The next client opens it without an account and gets an answer in plain words: who signed what, whether the file was changed, whether it was taken back, and what is still unchecked. A one-time request shows whether the sender is the person who holds the confirmations.
 
+### Two jobs, one client, no invoice
+
+Mika Sol drew a poster and a seed catalogue for Fennel Press, as two separate jobs. Mika was paid in Zcash and now wants to show both jobs to someone new, without showing what they cost or what was said. Three people check three different things, and none of them stands in for another.
+
+| Question | Who answers it | What they see | Where to try it |
+|---|---|---|---|
+| Did the client accept the work? | The job room | “Client accepted the work” | Live demo, as **Mika Sol** → **Open the job** |
+| Did the right amount arrive for this job? | The freelancer's own Zingo wallet | “Amount and payment label match the terms”, or what was expected and what arrived | Needs Zingo. The room leads there with **Check the payment in Zingo** |
+| Can I rely on this history? | The next client's browser | “Signature valid, confirmation current” | Live demo, [without an account](https://workproof-zec.vercel.app/proof/check/) |
+
+On the check page, open the four examples in order. **Two jobs for one client** counts two jobs. **Two stages of one job** counts one, although it also holds two signatures. **Two jobs, one line changed** is refused. **A confirmation withdrawn later** looks intact until you press **Ask Workproof**, which finds the withdrawal.
+
+**Why believe two confirmations without seeing an invoice?** The client signed both with the same key, and any change breaks the signature. You can confirm that the key belongs to that client by asking them for their client code, or let Workproof tell you which account uses it. You still do not learn the fee, the payment or the client's legal identity, and the page says so. There is no “payment proven” mark anywhere, because a client's signature cannot prove a payment.
+
 ## 3. Zcash integration
 
 **Payment happens in the wallet, not on the website.** Workproof writes a payment request. The client opens it in this build of Zingo PC, which finds the freelancer's Zcash name, shows the address and the amount, and asks for approval. The freelancer's wallet then compares the incoming shielded payment with the accepted terms.
 
-[![Zingo PC comparing a received testnet payment with the accepted job](docs/workproof/screens/receipt.png)](docs/workproof/check-payments.md)
+One zatoshi is enough to fail the comparison. This is a real 0.01 TAZ payment in the packaged wallet. On the left the terms were raised to 0.01000001 TAZ, and on the right they are the original ones.
+
+| Terms changed by one zatoshi | Original terms |
+|---|---|
+| ![Zingo PC says that the amount differs from the accepted terms](docs/workproof/screens/receipt-wrong.png) | ![Zingo PC says that the amount and memo match](docs/workproof/screens/receipt.png) |
+
+If the freelancer's name changes hands after the client chose them, the wallet stops before anything is sent.
+
+![Zingo PC says that the name now leads to a different address than the one reviewed](docs/workproof/screens/name-changed.png)
+
+| Step | Where it runs |
+|---|---|
+| Hiring, acceptance, confirmation, sharing, checking, withdrawal | [Live demo](https://workproof-zec.vercel.app/) and the local server |
+| Finding your Zcash name in the public testnet list | Live demo and the local server |
+| Payment request, name check, sending, comparing the receipt | Zingo PC built from this repository |
+| Four payments, the one-zatoshi refusal and the match | Done on testnet in the wallet, [with public transaction IDs](docs/workproof/check-payments.md) |
+| A name that changed hands | Rehearsed in the packaged wallet with a simulated registry |
+
+The screenshots come from the tested build. The wallet's messages have since been reworded to show the expected and received values.
 
 **A contribution for every Zingo user.** Zcash names can change hands while a payment is being prepared. This fork checks the name again at the last moment before sending:
 
@@ -124,6 +156,7 @@ The first command uses Bash syntax. The browser journey signs up, hires, deliver
 
 - **Testnet only.** Workproof payment requests refuse mainnet. There is no escrow, no payment guarantee and no dispute process. Nothing here has had an independent security audit.
 - **A confirmation is the client's word.** It proves who signed and that nothing was changed. It does not prove payment, quality or a real identity. One person can run two accounts, and letters from another alphabet can imitate a name.
+- **You sign in with a username, not with a Zcash name.** Zcash wallets have no common way to sign in to a website yet. The profile finds your name in the public Zcash Names list, or reads it from a file your wallet saves, and says whether it is registered. It cannot tell whether the name is yours. A later version could send a one-time code to the name in a shielded memo.
 - **The first visit trusts the marketplace** to say which key belongs to which client. Comparing a short client code directly with the client removes that trust.
 - **A withdrawal can stay hidden for up to 30 days** from someone who only has an old file. Asking the marketplace shows it at once.
 - **The server operator can read** jobs and messages. Signing keys reach the server only in encrypted form. A forgotten signing passphrase cannot be reset.
