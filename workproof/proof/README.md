@@ -73,6 +73,8 @@ The client signs a date into every status list. Until then a record is `active`,
 
 The window is exactly how long a withdrawal can stay hidden from someone who has nothing but an old file. A short window exposes withdrawals sooner, but a client who hired once would have to come back every day. The default and the maximum are 30 days. A client can sign a shorter one, and can renew without confirming the work again. Anyone who can reach the marketplace should ask it for the newest list. A newer list always wins over the one in the file, a withdrawal is final whatever its age, and a list older than one already seen on that device is reported as `rollback`. Clocks may differ by two minutes.
 
+The marketplace pages apply the same check and then treat `stale` differently. They have just asked for the newest list, so the record keeps counting and the page shows the date of the client's last word. A file opened outside never gets this treatment.
+
 ## Remaining limits
 
 The signed format is application-specific and has no independent security audit. It assumes a trustworthy clock, trusted application code and a reliable local state store. The host must retain authorized public key versions and arrange protected key storage, replacement and recovery. A lost relationship key prevents a fresh response until reissue. A dishonest issuer can lie and holders can cooperate. A reader may retain or redistribute files, compare repeated identifiers or infer sensitive facts from project descriptions. Choose a private delivery channel and keep rates, addresses, memos, transaction IDs, unselected work and original artifacts out of the signed material.

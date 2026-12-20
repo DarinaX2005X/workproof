@@ -38,7 +38,7 @@ A few places to start
 2. **Job.** The client posts a job and compares applicants. A job can be closed and an application withdrawn while the job is open. Hiring opens a private room for the two of them.
 3. **Room.** Either side proposes terms and the other agrees. The freelancer delivers, the client accepts or asks for changes, and either side can end the contract before that. The room updates by itself and keeps text you have not sent.
 4. **Payment name.** The freelancer can add or change the name they are paid at. It is used only after the client agrees. Nobody checks who owns a name, and the pages say so.
-5. **Confirmation.** After accepting, the client writes a short public description, reads the exact words and signs them in the browser. The fee, the job title, messages and payment data stay out. The freelancer accepts it and decides whether to show it.
+5. **Confirmation.** After accepting, the client writes a short public description, reads the exact words and signs them in the browser. Nothing else from the room is included, and the page warns about words that mention money or repeat the private title. The freelancer accepts it and decides whether to show it.
 6. **Showing it.** Shown confirmations appear on the profile and to clients the freelancer applies to, apart from the portfolio. Each viewer's browser checks the signatures. Two jobs from one client read as repeat work for one client.
 7. **Outside Workproof.** The freelancer picks confirmations and saves one file. A reader can send a request first, and the file that answers it can only come from the person who holds the confirmations.
 8. **Withdrawal.** The client can withdraw a confirmation, and sign a corrected one. Profiles and comparisons show it at once.
@@ -53,10 +53,16 @@ The signature shows that the holder of a client key approved these words for thi
 |---|---|
 | Were the words changed after signing? | The reader's browser |
 | Is it really this client? | The reader, by asking the client for their client code and typing it in. Workproof can only say that an account signs with this key |
-| Did the client take it back? | The newest signed list, at most 30 days old. Someone with nothing but an old file can miss a withdrawal for that long. Asking Workproof finds it at once |
+| Did the client take it back? | The newest signed list. A file on its own counts for at most 30 days after the client last signed, so a withdrawal can stay hidden from its reader for that long. Asking Workproof finds it at once. Inside the marketplace a confirmation keeps counting, with the date of the client's last word, and clients are reminded to renew |
 | Is the freelancer the one sending the file? | A request that works once, for 15 minutes |
 
-Signing keys are created in the browser. The server receives them only encrypted with the person's passphrase, which it never sees. That encrypted copy is what makes a second job or another device work, and it can be downloaded as a backup. **A forgotten passphrase cannot be reset.** The client can then no longer confirm, renew or withdraw. A dishonest server could serve altered page code and capture a passphrase, so the server has to be trusted to that extent.
+Signing keys are created in the browser. The server receives them only encrypted with the person's passphrase, which it never sees. That encrypted copy is what makes a second job or another device work, and it can be downloaded as a backup. **A forgotten passphrase cannot be reset.** The person can start a new key instead. What was signed before stays valid, but the client can no longer withdraw or renew it, and everyone sees the new key listed apart from the old one.
+
+### Who has to be trusted
+
+- **The marketplace, on a first visit.** It tells a browser which key belongs to which client, and it passes the freelancer's key to the client. A dishonest operator could invent a client for someone who has never seen the real one. After the first visit the browser remembers the key and warns when it changes. Comparing the client code with the client removes this dependence.
+- **The page code.** It comes from the same server, so a dishonest operator could change it and capture a passphrase.
+- **The client's word.** A signature shows who said it, not that it is true.
 
 The [separate-file reader](proof/reader/README.md), the [file workspace](proof/studio/README.md) and the [command line tool](proof/records-guide.md) remain for people who want to keep keys away from any server. The [format and its rules](proof/README.md) are the same.
 
