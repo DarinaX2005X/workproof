@@ -94,20 +94,20 @@ test('two accounts negotiate, deliver, revise and accept with optimistic concurr
   await act(worker,3,'propose',{},409);
   await act(client,3,'submit',{text:'wrong role',role:'freelancer'},403);
   await act(client,3,'chat',{text:'Please send a proof.'});
-  await act(worker,3,'chat',{text:'stale reply'},409);
-  await act(worker,4,'submit',{text:'First version'});
-  await act(worker,5,'accept',{},403);
-  await act(client,5,'revise',{text:'Make the date larger.'});
+  // A message that arrived meanwhile does not get in the way of the delivery.
+  await act(worker,3,'submit',{text:'First version'});
+  await act(worker,4,'accept',{},403);
+  await act(client,4,'revise',{text:'Make the date larger.'});
   assert.equal((await room(worker)).feedback,'Make the date larger.');
-  await act(client,6,'accept',{},409);
-  await act(worker,6,'submit',{text:'Final version'});
-  await act(client,7,'accept');
-  await act(worker,8,'submit',{text:'replace accepted work'},409);
+  await act(client,5,'accept',{},409);
+  await act(worker,5,'submit',{text:'Final version'});
+  await act(client,6,'accept');
+  await act(worker,7,'submit',{text:'replace accepted work'},409);
   const accepted = await room(worker);
   assert.equal(accepted.stage,'accepted');
   assert.equal(accepted.delivery,'Final version');
   assert.equal(accepted.feedback,'');
-  assert.equal(accepted.revision,8);
+  assert.equal(accepted.revision,7);
   assert.equal(accepted.locator,start.locator);
   assert.equal(accepted.paymentName,start.paymentName);
   assert.equal(accepted.messages.length,8);
@@ -145,10 +145,10 @@ test('competing applications are private and only the selected applicant joins t
   await call(client,url+'/hire',hire);
   await call(client,url+'/hire',{applicationId:applications[1].id},409);
   await call(worker,url+'/room',{revision:0,action:'chat',text:'Private room message'});
-  await call(worker,url+'/room',{revision:1,action:'agree'});
-  await call(client,url+'/room',{revision:2,action:'agree'});
-  await call(worker,url+'/room',{revision:3,action:'submit',text:'Private version'});
-  await call(client,url+'/room',{revision:4,action:'revise',text:'Private feedback'});
+  await call(worker,url+'/room',{revision:0,action:'agree'});
+  await call(client,url+'/room',{revision:1,action:'agree'});
+  await call(worker,url+'/room',{revision:2,action:'submit',text:'Private version'});
+  await call(client,url+'/room',{revision:3,action:'revise',text:'Private feedback'});
   const rejected = await call(rival,url);
   assert.equal(rejected.room,null);
   assert.equal(rejected.job.applied,true);
@@ -163,18 +163,86 @@ test('competing applications are private and only the selected applicant joins t
 
 test('invalid money, dates and terms never partially commit',async t => {
   const {client,worker,url,call,room} = await setup(t);
-  for (const amount of [0.1,'0','-1','0.000000001','1e2','90071992.54740992']) {
+  for (const amount of [0.1,'0','-1','0.000000001','1e2','90071992.54740992','21000000.00000001']) {
     await call(client,'/api/jobs',{...brief,amount},400);
   }
-  await call(client,'/api/jobs',{...brief,due:'2030-02-29'},400);
+  const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0,10);
+  for (const due of ['2030-02-29','2020-01-01',day(-2)]) await call(client,'/api/jobs',{...brief,due},400);
   assert.equal((await call(client,'/api/jobs')).jobs.length,1);
   await call(worker,url+'/apply',proposal);
   const {applications:[a]} = await call(client,url);
   await call(client,url+'/hire',{applicationId:a.id});
   const before = await room(client);
+  await call(client,url+'/room',{...before,action:'propose',due:'1999-01-01'},400);
   for (const milestones of [[],[''],Array(11).fill('step')]) {
     await call(client,url+'/room',{...before,action:'propose',milestones},400);
   }
   await call(client,url+'/room',{action:'agree',revision:'0'},409);
   assert.deepEqual(await room(client),before);
+});
+
+async function hired(x) {
+  await x.call(x.worker,x.url+'/apply',proposal);
+  const {applications:[a]} = await x.call(x.client,x.url);
+  await x.call(x.client,x.url+'/hire',{applicationId:a.id});
+}
+
+test('a freelancer can add or change the payment name and only the client can agree to it',async t => {
+  const x = await setup(t), {client,worker,rival,call,url,room,profile} = x;
+  await profile(worker,'Lin','');
+  await hired(x);
+  assert.equal((await room(client)).paymentName,'');
+  const act = async (uid,action,name,status) => call(uid,url+'/room',{revision:(await room(client)).revision,action,name},status);
+  for (const bad of ['lin-studio.zcash','lin','a b.zcash','x'.repeat(63)+'.zcash']) await act(worker,'offerName',bad,400);
+  await act(client,'offerName','mine.zcash',403);
+  await act(rival,'offerName','rival.zcash',404);
+  await act(worker,'offerName','lin.zcash');
+  assert.deepEqual([(await room(client)).paymentName,(await room(client)).paymentNext],['','lin.zcash']);
+  await act(worker,'agreeName','lin.zcash',403);
+  await act(client,'agreeName','other.zcash',409);
+  await act(client,'agreeName','lin.zcash');
+  await act(worker,'offerName','swapped.zcash');
+  assert.equal((await room(client)).paymentName,'lin.zcash'); // Unchanged until the client agrees.
+  await act(client,'declineName','swapped.zcash');
+  const after = await room(worker);
+  assert.deepEqual([after.paymentName,after.paymentNext],['lin.zcash','']);
+  assert.match(after.messages.map(m => m.text).join('\n'),/Asked to be paid at swapped\.zcash\.\nDeclined swapped\.zcash/);
+});
+
+test('a job can be closed, an application withdrawn and a contract ended by either side',async t => {
+  const x = await setup(t), {client,worker,rival,other,call,url,room} = x;
+  await call(worker,url+'/withdraw',{},404);
+  await call(worker,url+'/apply',proposal);
+  await call(worker,url+'/withdraw',{});
+  assert.equal((await call(client,url)).applications.length,0);
+  const closing = (await call(client,'/api/jobs',brief,201)).job.id, path = '/api/jobs/'+closing;
+  await call(rival,path+'/apply',proposal);
+  await call(rival,path+'/close',{},403);
+  await call(client,path+'/close',{});
+  await call(client,path+'/close',{},409);
+  await call(worker,path+'/apply',proposal,404);
+  await call(rival,path+'/withdraw',{},409);
+  assert.equal((await call(rival,path)).job.stage,'closed');
+  await call(other,path,undefined,404);
+  assert.ok(!(await call(other,'/api/jobs')).jobs.some(j => j.id === closing));
+
+  await hired(x);
+  const end = (uid,revision,text,status) => call(uid,url+'/room',{revision,action:'end',text},status);
+  await end(rival,0,'Not mine',404);
+  await end(worker,0,'',400);
+  await end(worker,0,'I am ill and cannot finish this.');
+  const ended = await room(client);
+  assert.deepEqual([ended.stage,ended.endedBy,ended.endNote],['ended','freelancer','I am ill and cannot finish this.']);
+  await end(client,1,'Again',409);
+  await call(client,url+'/room',{revision:1,action:'agree'},409);
+  await call(client,url+'/room',{action:'chat',text:'Get well soon.'});
+  for (const uid of [client,worker]) assert.equal((await call(uid,'/api/jobs')).jobs.find(j => url.endsWith(j.id)).stage,'ended');
+});
+
+test('accepted work cannot be ended afterwards',async t => {
+  const x = await setup(t), {client,worker,call,url} = x;
+  await hired(x);
+  const act = (uid,revision,action,text) => call(uid,url+'/room',{revision,action,text});
+  await act(client,0,'agree'); await act(worker,1,'agree'); await act(worker,2,'submit','Done'); await act(client,3,'accept');
+  await call(client,url+'/room',{revision:4,action:'end',text:'Changed my mind'},409);
 });

@@ -17,6 +17,11 @@ class RequestError extends Error {
 function fail(status,message) { throw new RequestError(status,message); }
 
 async function serve(url,res) {
+  if (/^\/proof\/(?:check|reader|studio)$/.test(url)) {
+    res.writeHead(308,{Location:url+'/'});
+    res.end();
+    return;
+  }
   const reader = url.startsWith('/proof/');
   let resource;
   if (reader) {
@@ -56,6 +61,13 @@ export async function createServer({dir=path.join(root,'.data'),demo=null}={}) {
       res.end(JSON.stringify(data));
     }
     try {
+      // Only the address itself is served. The familiar name leads there, for pages
+      // only. Sign-in and data requests under any other name are still refused.
+      if (req.headers.host==='localhost:'+server.address().port && req.method==='GET' && /^\/(?!\/|api\/)/.test(req.url)) {
+        res.writeHead(307,{Location:origin+req.url});
+        res.end();
+        return;
+      }
       if (req.headers.host!==authority || !req.url.startsWith('/') || req.url.startsWith('//')) fail(403,'Use the local Workproof address');
       const url=new URL(req.url,origin);
       if(url.origin!==origin) fail(403,'Unexpected origin');
@@ -83,12 +95,21 @@ export async function createServer({dir=path.join(root,'.data'),demo=null}={}) {
       }
       const ctx={req,res,db,dir,path:url.pathname,method,read,send,fail};
       ctx.uid=auth.identify(ctx);
+      // The page says which account it was opened for. Another tab may have signed
+      // in as someone else since, and one name must never act for the other.
+      const shown=req.headers['x-workproof-account'];
+      if(shown && ctx.uid && shown!==ctx.uid)fail(409,'Another account is signed in to this browser now. Nothing was sent. Reload the page to continue as that account.');
       if(await auth.handle(ctx) || confirmations.handlePublic(ctx))return;
       if(ctx.path==='/api/demo' && method==='GET'){send(200,{demo});return;}
       if(!ctx.uid)fail(401,'Sign in to continue');
       if(await portfolio.handle(ctx) || await market.handle(ctx) || await confirmations.handle(ctx))return;
       fail(404,'Unknown command');
     } catch(err){
+      if(err.status===404 && !res.headersSent && req.method==='GET' && !req.url.startsWith('/api/') && req.headers.accept?.includes('text/html')){
+        res.writeHead(404,{'Content-Type':mime['.html']});
+        res.end('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Page not found · Workproof</title><link rel="stylesheet" href="/style.css"><main class="width"><h1>Page not found</h1><p><a href="/">Open Workproof</a></p></main></html>');
+        return;
+      }
       if(res.headersSent){res.destroy();return;}
       if(err instanceof RequestError)send(err.status,{error:err.message});
       else{ console.error('Unexpected server error',err.code||err.name);send(500,{error:'The request could not be completed.'}); }
@@ -103,6 +124,10 @@ if(process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href===import
   const port=Number(values.port||process.env.WORKPROOF_PORT||4271);
   const data=values.data||process.env.WORKPROOF_DATA;
   const server=await createServer(data?{dir:path.resolve(data)}:{});
+  server.once('error',error=>{
+    console.error(error.code==='EADDRINUSE'?'Port '+port+' is in use. Start again with --port and another number.':error.message);
+    process.exit(1);
+  });
   server.listen(port,'127.0.0.1',()=>console.log('Workproof is running at http://127.0.0.1:'+server.address().port+'/'));
   for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>server.close());
 }

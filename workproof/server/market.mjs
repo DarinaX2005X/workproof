@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { fixName, getProfile } from './portfolio.mjs';
+import { fixName, getProfile, payableName } from './portfolio.mjs';
 import * as confirmations from './confirmations.mjs';
 
 export function init(db) {
@@ -53,6 +53,15 @@ export function init(db) {
       SELECT job,1,feedback,stage FROM market_rooms WHERE stage IN ('revision','accepted');
   `);
   confirmations.init(db);
+  const add = (table,column,definition) => {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+  add('market_jobs','closed','INTEGER NOT NULL DEFAULT 0');
+  add('market_rooms','paymentNext',"TEXT NOT NULL DEFAULT ''"); // Waits for the client's answer.
+  add('market_rooms','endedBy',"TEXT NOT NULL DEFAULT ''");
+  add('market_rooms','endNote',"TEXT NOT NULL DEFAULT ''");
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='profiles'").get()) {
     db.exec(`UPDATE profiles SET nameFixed=1 WHERE uid IN
       (SELECT owner FROM market_jobs UNION SELECT applicant FROM market_applications)`);
@@ -72,6 +81,8 @@ function date(value, fail) {
       !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0,10) !== value) {
     fail(400, 'Enter a valid due date in YYYY-MM-DD format.');
   }
+  // Half a day of tolerance, because today is not the same date everywhere.
+  if (value < new Date(Date.now() - 43200000).toISOString().slice(0,10)) fail(400, 'Choose a due date that has not passed.');
   return value;
 }
 
@@ -83,6 +94,7 @@ function zats(value, fail) {
   const [whole, part = ''] = value.split('.');
   const units = Number(whole + part.padEnd(8,'0'));
   if (!Number.isSafeInteger(units) || units < 1) fail(400, 'Enter a valid positive ZEC amount.');
+  if (units > 2100000000000000) fail(400, 'There are only 21 million ZEC. Enter a smaller amount.');
   return units;
 }
 function amount(units) {
@@ -92,7 +104,8 @@ function amount(units) {
 }
 
 const jobQuery = `
-  SELECT j.*, CASE WHEN r.job IS NULL THEN 'open'
+  SELECT j.*, CASE WHEN r.job IS NULL THEN CASE WHEN j.closed THEN 'closed' ELSE 'open' END
+                   WHEN (j.owner=:viewer OR r.freelancer=:viewer) AND r.endedBy<>'' THEN 'ended'
                    WHEN j.owner=:viewer OR r.freelancer=:viewer THEN r.stage ELSE 'closed' END AS stage,
          EXISTS(SELECT 1 FROM market_applications a WHERE a.job=j.id AND a.applicant=:viewer) AS applied,
          j.owner=:viewer AS mine
@@ -111,6 +124,8 @@ function findJob({db,uid,fail}, id) {
   return jobView(row);
 }
 
+const stageOf = room => room.endedBy ? 'ended' : room.stage;
+
 function readJob({db,uid}, job) {
   const {owner} = db.prepare('SELECT owner FROM market_jobs WHERE id=?').get(job.id);
   const applications = db.prepare(`
@@ -123,7 +138,8 @@ function readJob({db,uid}, job) {
   const r = db.prepare('SELECT * FROM market_rooms WHERE job=? AND (freelancer=? OR ?)')
     .get(job.id,uid,Number(job.owner === uid));
   const room = r ? {
-    client:owner === uid ? owner : null, freelancer:r.freelancer, revision:r.revision, stage:r.stage,
+    client:owner === uid ? owner : null, freelancer:r.freelancer, revision:r.revision, stage:stageOf(r),
+    endedBy:r.endedBy, endNote:r.endNote, paymentNext:r.paymentNext,
     amount:amount(r.zats), due:r.due, scope:r.scope, milestones:JSON.parse(r.milestones),
     clientAgreed:!!r.clientAgreed, freelancerAgreed:!!r.freelancerAgreed,
     delivery:r.delivery, feedback:r.feedback, paymentName:r.paymentName, locator:r.locator,
@@ -178,30 +194,65 @@ function hire({db,uid,fail}, job, body) {
   db.prepare(`INSERT INTO market_rooms (job,freelancer,stage,scope,zats,due,milestones,paymentName,locator)
               VALUES (?,?,'hired',?,?,?,?,?,?)`).run(
     job.id,a.applicant,job.brief,a.zats,job.due,JSON.stringify(['Final delivery']),
-    profile.zns || '',randomBytes(16).toString('hex')
+    payableName(profile.zns) ? profile.zns : '',randomBytes(16).toString('hex')
   );
   db.prepare('INSERT INTO market_offers SELECT job,1,zats,due,scope,milestones FROM market_rooms WHERE job=?')
     .run(job.id);
 }
 
+function close({db,uid,fail}, job) {
+  if (uid !== job.owner) fail(403, 'Only the client can close this job.');
+  if (job.stage !== 'open') fail(409, 'This job is no longer open.');
+  db.prepare('UPDATE market_jobs SET closed=1 WHERE id=?').run(job.id);
+}
+
+function withdraw({db,uid,fail}, job) {
+  if (job.stage !== 'open') fail(409, 'The client has already closed this job.');
+  const removed = db.prepare('DELETE FROM market_applications WHERE job=? AND applicant=?').run(job.id,uid);
+  if (!removed.changes) fail(404, 'You have not applied to this job.');
+}
+
 function changeRoom({db,uid,fail}, job, body) {
   const r = db.prepare('SELECT * FROM market_rooms WHERE job=?').get(job.id);
   if (!r || (uid !== job.owner && uid !== r.freelancer)) fail(403, 'Only project participants can update the room.');
+  const role = uid === job.owner ? 'client' : 'freelancer';
+  // A message changes nothing that was agreed, so it never blocks the other side.
+  if (body.action === 'chat') return note(field(body.text,'a message',2000,fail));
   if (!Number.isSafeInteger(body.revision) || body.revision !== r.revision) {
     fail(409, 'The room has changed. Refresh and review the latest terms.');
   }
-  const role = uid === job.owner ? 'client' : 'freelancer';
   const last = db.prepare('SELECT COALESCE(MAX(number),0) AS n FROM market_deliveries WHERE job=?').get(job.id).n;
   function requireStage(stages, actor) {
     if (actor && role !== actor) fail(403, 'This action belongs to the other participant.');
-    if (!stages.includes(r.stage)) fail(409, 'That action is unavailable at this stage.');
+    if (!stages.includes(stageOf(r))) fail(409, 'That action is unavailable at this stage.');
   }
   function note(text) {
     db.prepare('INSERT INTO market_messages (job,role,text) VALUES (?,?,?)').run(job.id,role,text);
   }
   switch (body.action) {
-    case 'chat':
-      note(field(body.text,'a message',2000,fail));
+    case 'end':
+      requireStage(['hired','agreed','submitted','revision']);
+      r.endNote = field(body.text,'a short reason',1000,fail);
+      r.endedBy = role;
+      note('Ended this contract.');
+      break;
+    // Where the money goes never changes on one person's word.
+    case 'offerName': {
+      requireStage(['hired','agreed','submitted','revision','accepted'],'freelancer');
+      const name = field(body.name,'a payment name',68,fail).toLowerCase();
+      if (!payableName(name)) fail(400,'Enter a .zcash name with lowercase letters and digits only. Zingo does not accept others.');
+      if (name === r.paymentName) fail(409,'This is already the payment name.');
+      r.paymentNext = name;
+      note(`Asked to be paid at ${name}.`);
+      break;
+    }
+    case 'agreeName':
+    case 'declineName':
+      requireStage(['hired','agreed','submitted','revision','accepted'],'client');
+      if (!r.paymentNext || body.name !== r.paymentNext) fail(409,'The payment name has changed. Read the new one first.');
+      note(body.action === 'agreeName' ? `Agreed to pay ${r.paymentNext}.` : `Declined ${r.paymentNext} as the payment name.`);
+      if (body.action === 'agreeName') r.paymentName = r.paymentNext;
+      r.paymentNext = '';
       break;
     case 'propose':
       requireStage(['hired']);
@@ -251,14 +302,16 @@ function changeRoom({db,uid,fail}, job, body) {
       fail(400,'Unknown project action.');
   }
   db.prepare(`UPDATE market_rooms SET revision=revision+1, stage=?, scope=?, due=?, zats=?,
-    milestones=?, clientAgreed=?, freelancerAgreed=?, delivery=?, feedback=? WHERE job=?`).run(
-    r.stage,r.scope,r.due,r.zats,r.milestones,r.clientAgreed,r.freelancerAgreed,r.delivery,r.feedback,job.id
+    milestones=?, clientAgreed=?, freelancerAgreed=?, delivery=?, feedback=?,
+    paymentName=?, paymentNext=?, endedBy=?, endNote=? WHERE job=?`).run(
+    r.stage,r.scope,r.due,r.zats,r.milestones,r.clientAgreed,r.freelancerAgreed,r.delivery,r.feedback,
+    r.paymentName,r.paymentNext,r.endedBy,r.endNote,job.id
   );
 }
 
 export async function handle(ctx) {
   const {method,path,db,uid,read,send,fail} = ctx;
-  const match = /^\/api\/jobs(?:\/([0-9a-f-]{36})(?:\/(apply|hire|room))?)?$/.exec(path);
+  const match = /^\/api\/jobs(?:\/([0-9a-f-]{36})(?:\/(apply|hire|room|close|withdraw))?)?$/.exec(path);
   if (!match) return false;
   const [,id,action] = match;
   if (!uid) fail(401,'Sign in to continue.');
@@ -266,7 +319,7 @@ export async function handle(ctx) {
     if (id) send(200,readJob(ctx,findJob(ctx,id)));
     else {
       const rows = db.prepare(jobQuery + `
-        WHERE r.job IS NULL OR j.owner=:viewer OR applied ORDER BY j.rowid DESC`).all({viewer:uid});
+        WHERE (r.job IS NULL AND NOT j.closed) OR j.owner=:viewer OR applied ORDER BY j.rowid DESC`).all({viewer:uid});
       send(200,{jobs:rows.map(jobView)});
     }
     return true;
@@ -283,6 +336,8 @@ export async function handle(ctx) {
       if (action === 'apply') apply(ctx,job,body);
       if (action === 'hire') hire(ctx,job,body);
       if (action === 'room') changeRoom(ctx,job,body);
+      if (action === 'close') close(ctx,job);
+      if (action === 'withdraw') withdraw(ctx,job);
     }
     db.exec('COMMIT');
   } catch (error) {

@@ -272,11 +272,12 @@ export async function handle(ctx) {
   if (!match) return false;
   if (method !== 'POST') fail(405,'Method not allowed');
   const [,id,action] = match;
-  const job = db.prepare(`SELECT j.id,j.owner AS client,j.client AS name,r.freelancer,r.stage,r.locator FROM market_jobs j
+  const job = db.prepare(`SELECT j.id,j.owner AS client,j.client AS name,r.freelancer,r.stage,r.locator,r.endedBy FROM market_jobs j
     JOIN market_rooms r ON r.job=j.id WHERE j.id=?`).get(id);
   if (!job || ![job.client,job.freelancer].includes(uid)) fail(404,'Project not found.');
   const actor = ['confirmation','confirmation/withdraw'].includes(action) ? 'client' : 'freelancer';
   if (job[actor] !== uid) fail(403,actor === 'client' ? 'Only the client can confirm this job.' : 'Only the freelancer can do this.');
+  if (job.endedBy) fail(409,'This contract ended before the work was accepted.');
   if (action !== 'contact' && job.stage !== 'accepted') fail(409,'Accept the delivery before confirming the job.');
   if (action === 'contact') await addContact(ctx,job);
   else if (action === 'confirmation') await confirm(ctx,job);

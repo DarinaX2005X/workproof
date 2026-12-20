@@ -3,6 +3,8 @@ import { mkdir, writeFile, unlink, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { readFile } from 'node:fs/promises';
+import { withoutMetadata } from './images.mjs';
 
 const avatars = new Set(['ari', 'roan', 'linn', 'mika', 'tai', 'noa']);
 const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm']);
@@ -37,6 +39,10 @@ export function init(db) {
     db.exec('ALTER TABLE portfolio_media ADD COLUMN uploaded_at INTEGER NOT NULL DEFAULT 0');
     db.prepare('UPDATE portfolio_media SET uploaded_at=?').run(Date.now());
   }
+  // Images stored before metadata was removed on upload stay 0 and are cleaned when read.
+  if (!db.prepare('PRAGMA table_info(portfolio_media)').all().some(column => column.name === 'clean')) {
+    db.exec('ALTER TABLE portfolio_media ADD COLUMN clean INTEGER NOT NULL DEFAULT 0');
+  }
 }
 
 function transaction(db, work) {
@@ -50,6 +56,9 @@ function transaction(db, work) {
     throw error;
   }
 }
+
+// Exactly the names the wallet accepts, see isName in src/components/workproof.
+export const payableName = name => /^[a-z0-9]{1,62}\.zcash$/.test(name);
 
 // The only way two names are compared. Case, spacing, full-width letters and
 // invisible characters make no difference.
@@ -74,6 +83,15 @@ export function getProfile(db, uid, scope = 'public') {
     showName: Boolean(row.showName),
     zns: scope === 'owner' || row.showName ? row.zns : '',
   };
+}
+
+// Nobody checks who owns a payment name. When several profiles show the same one,
+// at most one of them can be right, so each of them says so.
+function publicProfile(db, uid) {
+  const profile = getProfile(db,uid);
+  if (profile?.zns) profile.nameShared = db.prepare(
+    'SELECT COUNT(*) AS n FROM profiles WHERE visible=1 AND showName=1 AND zns=?').get(profile.zns).n > 1;
+  return profile;
 }
 
 function projects(db, uid, owner = false) {
@@ -135,7 +153,7 @@ function validateProfile(ctx, body) {
   const skills = body.skills.map(skill => trimmed(ctx, skill, 'skill', 50, 1));
   if (new Set(skills.map(skill => skill.toLowerCase())).size !== skills.length) ctx.fail(400, 'Duplicate skills');
   const zns = trimmed(ctx, body.zns ?? '', 'ZNS name', 100);
-  if (zns && !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.zcash$/.test(zns)) ctx.fail(400, 'Enter a lowercase .zcash name');
+  if (zns && !payableName(zns)) ctx.fail(400, 'Enter a .zcash name with lowercase letters and digits only. Zingo does not accept others.');
   return { alias, role, bio, skills, avatar: validateAvatar(ctx, body.avatar), visible: bool(ctx, body.visible, 'visibility'), showName: bool(ctx, body.showName, 'name visibility'), zns };
 }
 
@@ -210,8 +228,11 @@ async function upload(ctx) {
     }
     chunks.push(chunk);
   }
-  const bytes = Buffer.concat(chunks, total);
+  let bytes = Buffer.concat(chunks, total);
   if (!signature(type, bytes)) ctx.fail(400, 'Media content does not match its type');
+  const still = type.startsWith('image/');
+  if (still) bytes = withoutMetadata(type, bytes) ?? ctx.fail(400, 'This image is damaged. Save it again and retry.');
+  total = bytes.length;
   await prunePending(ctx);
   const id = randomUUID();
   await mkdir(mediaDir(ctx), { recursive: true });
@@ -221,7 +242,7 @@ async function upload(ctx) {
     transaction(ctx.db, () => {
       const usage = ctx.db.prepare('SELECT count(*) AS count, coalesce(sum(bytes),0) AS bytes FROM portfolio_media WHERE uid=?').get(ctx.uid);
       if (usage.count >= 200 || usage.bytes + total > 250 * 1024 * 1024) ctx.fail(413, 'Portfolio storage limit reached');
-      ctx.db.prepare('INSERT INTO portfolio_media(id,uid,type,bytes,uploaded_at) VALUES(?,?,?,?,?)').run(id,ctx.uid,type,total,Date.now());
+      ctx.db.prepare('INSERT INTO portfolio_media(id,uid,type,bytes,uploaded_at,clean) VALUES(?,?,?,?,?,?)').run(id,ctx.uid,type,total,Date.now(),Number(still));
     });
   } catch (error) {
     await unlink(file);
@@ -243,6 +264,13 @@ async function serveMedia(ctx, id) {
   const info = await stat(file).catch(() => null);
   if (!info || !info.isFile() || info.size !== media.bytes) ctx.fail(404, 'Media not found');
   const headers = { 'Content-Type': media.type, 'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff', 'Cross-Origin-Resource-Policy':'same-origin' };
+  if (media.type.startsWith('image/') && !media.clean) {
+    const image = withoutMetadata(media.type, await readFile(file));
+    if (!image) ctx.fail(404, 'Media not found');
+    ctx.res.writeHead(200,{...headers,'Content-Length':image.length});
+    ctx.res.end(image);
+    return;
+  }
   let start = 0;
   let end = info.size - 1;
   let status = 200;
@@ -296,10 +324,10 @@ export async function handle(ctx) {
     const rows = db.prepare(`SELECT uid FROM profiles WHERE visible=1 AND
       (instr(lower(alias),lower(?)) OR instr(lower(role),lower(?)) OR instr(lower(skills),lower(?)) OR instr(lower(bio),lower(?)) OR (showName=1 AND instr(lower(zns),lower(?))))
       ORDER BY alias LIMIT 100`).all(q,q,q,q,q);
-    ctx.send(200,{people:rows.map(row => ({id:row.uid,profile:getProfile(db,row.uid)}))});
+    ctx.send(200,{people:rows.map(row => ({id:row.uid,profile:publicProfile(db,row.uid)}))});
   } else if (personId && method === 'GET') {
     const owner = uid === personId;
-    const profile = getProfile(db,personId,owner ? 'owner' : 'public');
+    const profile = owner ? getProfile(db,personId,'owner') : publicProfile(db,personId);
     if (!profile) ctx.fail(404,'Profile not found');
     ctx.send(200,{profile,projects:projects(db,personId,owner)});
   } else if (path === '/api/media' && method === 'POST') {
