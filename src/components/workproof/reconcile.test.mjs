@@ -12,9 +12,9 @@ const receipt = {
   confirmations: 3, blockheight: 98, poolsReceived: ["orchard"],
 };
 const parse = (value) => parseImport(JSON.stringify(value));
-function check(delta = {}, others = []) {
+function check(delta = {}, others = [], claim = {}) {
   const row = { ...receipt, ...delta };
-  return reconcile("test", row, [row, ...others], parse(acceptance), 100, 100);
+  return reconcile("test", row, [row, ...others], parse({ ...acceptance, ...claim }), 100, 100);
 }
 
 test("flat request with all prior fields or none and separate acceptance format", () => {
@@ -50,6 +50,8 @@ test("positive result compares only exact incoming shielded value at synchronize
   assert.equal(check({ poolsReceived: ["sapling"] }), "matched");
   assert.equal(check({ amount: 0.18000001 }), "amount");
   assert.equal(check({ amount: 0.179999999 }), "amount");
+  assert.equal(check({}, [], { amountZat: "18000001" }), "amount"); // One zatoshi is enough.
+  assert.equal(taz("18000001"), "0.18000001 TAZ");
   assert.equal(taz("18000000"), "0.18 TAZ");
   assert.equal(taz("100000000"), "1 TAZ");
   assert.equal(taz("1"), "0.00000001 TAZ");

@@ -18,6 +18,7 @@
   overflow-wrap: anywhere;
 }
 .body p { margin: 0; color: var(--fg-muted); }
+.answer { display: grid; gap: var(--space-8); padding-block: var(--space-8); }
 .body label, .body input, .body code { max-width: 100%; }
 .body textarea {
   width: 100%;

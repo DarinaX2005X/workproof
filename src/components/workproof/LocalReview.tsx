@@ -14,6 +14,7 @@ import {
   parseStatement,
   reconcile,
   taz,
+  type Acceptance,
   type Binding,
   type Request,
 } from "./reconcile";
@@ -200,9 +201,34 @@ function RequestReview({ request }: { request: Request }) {
   );
 }
 
-function LocalReview({ transfer }: Props) {
+/** What this wallet found, and for a mismatch the value that differs. The answer stays on this screen. */
+function Comparison({ transfer, claim }: { transfer: ValueTransferClass; claim: Acceptance }) {
   const { t } = useI18n();
   const { valueTransfers, info, fetchError } = useContext(ContextApp);
+  const outcome =
+    fetchError?.error || info.error
+      ? "unsynced"
+      : reconcile(info.chainName, transfer, valueTransfers, claim, info.walletHeight, info.latestBlock);
+  const label = transfer.memos?.[0] ?? "";
+  const notes: { [outcome: string]: { [name: string]: string | number } } = {
+    matched: {},
+    unsynced: {},
+    ambiguous: {},
+    pending: { count: Math.min(2, Math.max(0, transfer.confirmations || 0)) },
+    missing: { expected: claim.memo },
+    different: { expected: claim.memo, received: label.length > 80 ? label.slice(0, 80) + "…" : label },
+    amount: { expected: taz(claim.amountZat), received: taz(String(Math.round(transfer.amount * 1e8))) },
+  };
+  return (
+    <div role="status" className={styles.answer} data-outcome={outcome}>
+      <strong>{t("workproof." + outcome)}</strong>
+      {notes[outcome] && <p>{t("workproof." + outcome + "-note", notes[outcome])}</p>}
+    </div>
+  );
+}
+
+function LocalReview({ transfer }: Props) {
+  const { t } = useI18n();
   const [raw, setRaw] = useState("");
   const [version, setVersion] = useState(0);
   const [invalid, setInvalid] = useState(false);
@@ -260,21 +286,7 @@ function LocalReview({ transfer }: Props) {
             <code>{value.memo}</code>
             {!transfer && value.kind === "workproof.request.v1" && <RequestReview key={version} request={value} />}
             {transfer && value.kind === "workproof.acceptance.v1" && (
-              <div role="status">
-                {t(
-                  "workproof." +
-                    (fetchError?.error || info.error
-                      ? "unsynced"
-                      : reconcile(
-                          info.chainName,
-                          transfer,
-                          valueTransfers,
-                          value,
-                          info.walletHeight,
-                          info.latestBlock,
-                        )),
-                )}
-              </div>
+              <Comparison transfer={transfer} claim={value} />
             )}
           </>
         )}

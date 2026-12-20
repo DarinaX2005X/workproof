@@ -258,23 +258,42 @@ describe("Comparing a received payment", () => {
 
   it("matches the exact amount and memo", () => {
     compare(received());
-    expect(screen.getByText(/local amount and memo match/)).toBeInTheDocument();
+    expect(screen.getByText("Amount and payment label match the terms")).toBeInTheDocument();
+    expect(screen.getByText(/Workproof does not learn the answer/)).toBeInTheDocument();
+  });
+
+  it("names both amounts when one zatoshi differs, and matches again with the original terms", () => {
+    compare(received(), { ...acceptance, amountZat: "18000001" });
+    expect(screen.getByText("Expected 0.18000001 TAZ. Received 0.18 TAZ.")).toBeInTheDocument();
+    paste(acceptance);
+    expect(screen.getByText("Amount and payment label match the terms")).toBeInTheDocument();
+    expect(screen.queryByText(/does not match/)).not.toBeInTheDocument();
+  });
+
+  it("names the label that was expected and the one that arrived", () => {
+    const other = "WP1:" + "4".repeat(32);
+    const { unmount } = compare(received({ memos: [other] }));
+    expect(screen.getByText(`Expected ${memo}. Received ${other}.`)).toBeInTheDocument();
+    unmount();
+    compare(received({ memos: [] }));
+    expect(screen.getByText("This payment has no label")).toBeInTheDocument();
+    expect(screen.getByText(`The terms expect ${memo}.`)).toBeInTheDocument();
   });
 
   it.each([
-    ["one zatoshi more", received(), { ...acceptance, amountZat: "18000001" }, /amount differs/],
-    ["another memo", received({ memos: ["WP1:" + "4".repeat(32)] }), acceptance, /memo does not match/],
-    ["two confirmations", received({ confirmations: 2 }), acceptance, /at least three confirmations/],
-    ["a transparent pool", received({ poolsReceived: ["transparent"] as any }), acceptance, /single shielded/],
+    ["one zatoshi more", received(), { ...acceptance, amountZat: "18000001" }, /amount does not match the terms/],
+    ["another memo", received({ memos: ["WP1:" + "4".repeat(32)] }), acceptance, /label does not match the terms/],
+    ["two confirmations", received({ confirmations: 2 }), acceptance, /has 2 of the 3 confirmations/],
+    ["a transparent pool", received({ poolsReceived: ["transparent"] as any }), acceptance, /one shielded pool/],
   ])("refuses %s", (_what, transfer, value, words) => {
     compare(transfer, value);
     expect(screen.getByText(words)).toBeInTheDocument();
-    expect(screen.queryByText(/local amount and memo match/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/label match the terms/)).not.toBeInTheDocument();
   });
 
   it("asks for a sync when the wallet is behind", () => {
     compare(received(), acceptance, { info: infoOf({ latestBlock: 101 }) });
-    expect(screen.getByText(/Finish syncing/)).toBeInTheDocument();
+    expect(screen.getByText(/has not finished syncing/)).toBeInTheDocument();
   });
 });
 
