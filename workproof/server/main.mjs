@@ -21,7 +21,7 @@ async function serve(url,res) {
   let resource;
   if (reader) {
     if (['/proof/check/','/proof/reader/','/proof/studio/'].includes(url)) url += 'index.html';
-    if (!/^\/proof\/(?:core\.mjs|share\.mjs|check\/(?:index\.html|check\.(?:css|mjs))|studio\/(?:index\.html|(?:studio|issuer|holder)\.(?:css|mjs)|vault\.mjs)|reader\/(?:index\.html|reader\.css|reader\.mjs|exchange\.mjs))$/.test(url)) fail(404,'Unavailable file');
+    if (!/^\/proof\/(?:core\.mjs|share\.mjs|check\/(?:index\.html|check\.mjs)|studio\/(?:index\.html|(?:studio|issuer|holder)\.(?:css|mjs)|vault\.mjs)|reader\/(?:index\.html|reader\.css|reader\.mjs|exchange\.mjs))$/.test(url)) fail(404,'Unavailable file');
     resource = url.slice(1);
   } else {
     const page = /^\/(?:profile|post|(?:portfolio|jobs|people)(?:\/[a-zA-Z0-9-]+)?)?\/?$/.test(url);

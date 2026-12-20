@@ -1,0 +1,452 @@
+// Confirmed work inside the marketplace. Keys are created and used here, in the
+// browser. The server only ever receives vaults that are already encrypted.
+import {WORK_STATEMENT, present, verifyPresentation} from '/proof/core.mjs';
+import {createHolder, createIssuer, presentRecords, unlockVault} from '/proof/studio/vault.mjs';
+import {clientCode, explain, groupWork, makeShare, proven, readRequest, reviewShare, stands} from '/proof/share.mjs';
+
+const e = value => UI.esc(String(value ?? ''));
+const day = ms => new Date(ms).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+const hint = text => `<p class="jb-hint">${text}</p>`;
+const submit = (label,cls = 'primary') => `<button type="submit" class="${cls}">${label}</button>`;
+const button = (action,label,cls = 'plain',extra = '') => `<button type="button" class="${cls}" data-cw="${action}" ${extra}>${label}</button>`;
+const url = job => '/api/jobs/' + encodeURIComponent(job);
+
+// Passphrase inputs have no name, so no form can send them to the server.
+const passphrase = fresh => `<label>${fresh ? 'Choose a passphrase for your confirmations' : 'Your confirmations passphrase'}
+    <input type="${fresh ? 'text' : 'password'}" data-cw-pass minlength="16" maxlength="512" autocomplete="${fresh ? 'new-password' : 'current-password'}" spellcheck="false" autocapitalize="none"></label>
+  ${UI.demo ? hint('The demo people all use <code>' + e(UI.demo.passphrase) + '</code>') : ''}
+  ${fresh ? button('suggest','Suggest a passphrase') + hint('At least 16 characters, different from your sign-in password. Save it in a password manager. Nobody can reset it for you, not even Workproof.') : ''}`;
+function readPass(form) {
+  const value = form.querySelector('[data-cw-pass]').value;
+  if (value.trim().length < 16) throw Error('Enter your passphrase. It has at least 16 characters.');
+  return value;
+}
+function suggest(target) {
+  const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const pick = () => { for (;;) { const [n] = crypto.getRandomValues(new Uint8Array(1)); if (n < 248) return letters[n % 31]; } };
+  const field = target.closest('form').querySelector('[data-cw-pass]');
+  field.value = Array.from({length:5},() => Array.from({length:5},pick).join('')).join('-');
+  field.focus();
+  field.select();
+}
+function download(name, value) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+  link.download = name + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href),60000);
+}
+
+/* Checking. Runs on every confirmation before it is displayed, including your own. */
+
+const historyKey = 'workproof.market.testnet.v1', keysKey = 'workproof.clients.testnet.v1';
+const load = key => JSON.parse(localStorage.getItem(key) || '{}');
+
+// Remembers each client's keys and the withdrawals seen in this browser, so the
+// server cannot quietly swap a key or bring back an old list.
+async function check({confirmations,clients}) {
+  if (!confirmations.length) return [];
+  if (!navigator.locks || !crypto.subtle) throw Error('This browser cannot check signatures.');
+  return navigator.locks.request(historyKey,async () => {
+    const known = load(keysKey), changed = new Set();
+    for (const {pin} of clients) {
+      const now = [pin.publicKey,pin.statusKey,pin.label].join();
+      if ((known[pin.issuer] ??= now) !== now) changed.add(pin.issuer);
+    }
+    const result = await verifyPresentation(await present(confirmations.map(c => c.record)),{
+      pins:clients.map(c => c.pin),statuses:clients.map(c => c.status),state:load(historyKey)});
+    localStorage.setItem(historyKey,JSON.stringify(result.state));
+    localStorage.setItem(keysKey,JSON.stringify(known));
+    return result.findings.map((finding,i) => ({...finding,...confirmations[i],record:finding.record,
+      signed:confirmations[i].record,...(changed.has(finding.record.issuer) ? {status:'other-key',valid:false} : {})}));
+  });
+}
+
+function verdict({status,asOf}) {
+  switch (status) {
+    case 'active': return 'Confirmed by client';
+    case 'stale': return `Signed by the client, but nothing since ${day(asOf)} says it still stands. The client can renew it.`;
+    case 'revoked': case 'superseded': return 'Withdrawn by client';
+    case 'expired': return 'More than a year old and no longer current';
+    case 'other-key': return 'Signed with a different key than before. Do not count it.';
+    case 'conflict': return 'Two versions of the same job. Do not count it.';
+    case 'rollback': return 'This is older than what you saw before. Do not count it until it is updated.';
+    case 'unknown-status': return 'Could not check whether it still stands';
+    default: return 'Does not match what the client signed. Do not count it.';
+  }
+}
+const words = r => `<strong dir="auto">${e(r.title)}</strong><span dir="auto">${e(r.work)} · ${e(r.period)}</span>`;
+function summary(group) {
+  if (group.jobs > 1) return `${group.jobs} separate jobs confirmed. Repeat work for the same client.`;
+  if (group.jobs === 1) return '1 job confirmed.';
+  return 'No current confirmations from this client.';
+}
+// Names come only from records whose signature was checked. Anything else is
+// listed apart, without the name it claims.
+async function groups(findings, clients, controls = () => '') {
+  const row = item => `<li class="cw-item" data-status="${e(item.status)}">${words(item.record)}
+    <span class="cw-verdict">${UI.icon(stands(item) ? 'check' : 'alert')} ${e(verdict(item))}</span>${controls(item)}</li>`;
+  const parts = await Promise.all(groupWork(findings).map(async group => {
+    const client = clients.find(c => c.pin.issuer === group.issuer);
+    return `<section class="cw-client" data-jobs="${group.jobs}">
+      <h3 dir="auto">${e(group.label)}</h3>
+      ${hint(summary(group) + ' Last word from the client: ' + day(client.status.payload.issuedAt) + '.')}
+      <ul class="cw-list">${group.items.map(row).join('')}</ul>
+      <details><summary>Check who ${e(group.label)} is</summary>
+        <p>Workproof does not check who runs a client account. If it matters, contact the client yourself and ask them to read you their client code. It should be</p>
+        <p><code>${await clientCode(client.pin)}</code></p></details>
+    </section>`;
+  }));
+  const rest = findings.filter(f => !proven(f));
+  if (rest.length) parts.push(`<section class="cw-client"><h3>Not confirmed</h3>
+    ${hint('These claim to come from a client, but the signature does not check out.')}<ul class="cw-list">${rest.map(row).join('')}</ul></section>`);
+  return parts.join('');
+}
+const scope = hint('Your browser just checked the client signatures on this page. A confirmation covers the work only. It says nothing about payment.');
+
+async function shownList(bundle, empty) {
+  try {
+    const findings = await check(bundle);
+    return findings.length ? await groups(findings,bundle.clients) + scope : hint(empty);
+  } catch {
+    return '<p role="alert">These confirmations could not be checked in this browser, so they are not shown.</p>';
+  }
+}
+async function person(id) {
+  const list = await shownList(await UI.api('/api/people/' + encodeURIComponent(id) + '/confirmations'),'No confirmed work is shown on this profile.');
+  return `<section class="cw-section"><div class="g-tabs"><h2>Confirmed work</h2></div>${list}</section>`;
+}
+async function applicant(bundle) {
+  return `<section class="cw-section"><h4>Confirmed work</h4>${await shownList(bundle,'None shown.')}</section>`;
+}
+
+/* Keys. The encrypted vaults live on the server and in the person's backup. */
+
+const mark = uid => 'workproof.signing.' + uid;
+const wrongPass = () => { throw Error('That passphrase does not open your confirmations. Check it and try again.'); };
+async function openSigning(pass, issuer, label) {
+  const {signing} = await UI.api('/api/signing');
+  if (!signing) return {vault:await createIssuer({issuer,label}),version:0};
+  const {status} = signing.client;
+  if (status.payload.revision < Number(localStorage.getItem(mark(UI.user.id)) || 0)) {
+    throw Error('The server returned an older copy of your confirmations. Nothing was signed.');
+  }
+  const vault = await unlockVault(signing.vault,pass).catch(wrongPass);
+  await vault.follow(status);
+  return {vault,version:signing.version};
+}
+// The new vault, the new list and the confirmation are stored together or not at all.
+async function publish(path, {vault,version}, pass, status, extra = {}) {
+  const uid = UI.user.id;
+  const [{label,publicKey,statusKey}] = vault.pins();
+  await UI.api(path,{method:'POST',body:{status,version,vault:await vault.seal(pass),client:{label,publicKey,statusKey},...extra}});
+  localStorage.setItem(mark(uid),status.payload.revision);
+  vault.lock();
+}
+const openKeys = (keys,pass) => Promise.all(keys.map(k => unlockVault(k.vault,pass))).catch(wrongPass);
+async function createContact(job, pass) {
+  const [{keys},{room:r}] = await Promise.all([UI.api('/api/confirmations'),UI.api(url(job))]);
+  if (keys.length) await openKeys(keys.slice(0,1),pass); // One passphrase for all clients.
+  const holder = await createHolder({issuer:r.confirmation.issuer});
+  await UI.api(url(job) + '/contact',{method:'POST',body:{publicKey:holder.contact().publicKey,vault:await holder.seal(pass)}});
+}
+const firstTime = async () => !(await UI.api('/api/confirmations')).keys.length;
+
+/* The room */
+
+const drafts = new Map();
+
+// Inside the delivery form, so the client can confirm as soon as they accept.
+async function deliveryFields({job,room}) {
+  if (room.client || room.confirmation.contact || !['agreed','revision'].includes(room.stage)) return '';
+  return `<fieldset data-cw-receive><legend>Let ${e(job.client)} confirm this job afterwards</legend>
+    ${hint('If they accept your work, they can sign a short public statement about it. You decide where it is shown.')}
+    ${passphrase(await firstTime())}
+    ${hint('Leave this empty to send your work without it. You can set it up later.')}</fieldset>`;
+}
+async function beforeDelivery(form, job) {
+  const fields = form.querySelector('[data-cw-receive]');
+  if (!fields || !fields.querySelector('[data-cw-pass]').value) return;
+  await createContact(job,readPass(form));
+  fields.remove();
+}
+
+const statement = r => `<blockquote class="cw-words">${words(r)}
+  <span>“${e(r.statement)}”, signed by <b dir="auto">${e(r.label)}</b> on ${day(r.issuedAt)}</span></blockquote>`;
+const panel = (title,body) => `<section class="payment cw-panel"><h3>${title}</h3>${body}</section>`;
+
+async function clientRoom({job,room}, partner) {
+  const c = room.confirmation, name = e(partner);
+  if (!c.contact) return panel('Confirm this job for ' + name,
+    `<p>${name} has not set up confirmed work yet. Ask them in the chat to open this page and do it. Then you can confirm the job here.</p>`);
+  if (c.state === 'none' || c.state === 'withdrawn') {
+    const draft = drafts.get(job.id);
+    const again = c.state === 'withdrawn' ? '<p>You withdrew your confirmation, and anyone who checks it sees that. If the wording was wrong, you can sign a corrected one.</p>' : '';
+    if (draft?.review) return review(job,room,draft,partner,again);
+    return panel('Confirm this job for ' + name,`${again}
+      <p>Write what ${name} may show to other clients. It becomes public wherever they share it.</p>
+      <form class="jb-form" data-cw-form="compose">
+        <label>What was done<input name="title" required maxlength="140" value="${e(draft?.title)}" placeholder="Illustrations for a spring seed catalogue"></label>
+        <label>Kind of work<input name="work" required maxlength="240" value="${e(draft?.work ?? job.skill)}"></label>
+        <label>When<input name="period" required maxlength="80" value="${e(draft?.period ?? new Date().toLocaleDateString('en-US',{month:'long',year:'numeric'}))}"></label>
+        ${hint(`Your private job title “${e(job.title)}” is not filled in. Leave out anything confidential.`)}
+        <p role="alert"></p>${submit('Review the exact words')}</form>`);
+  }
+  const [found] = await check({confirmations:[{record:c.record}],clients:[c.client]});
+  return panel('You confirmed this job',`${statement(c.record.payload)}
+    <p>${c.state === 'accepted' ? name + ' accepted it and decides where to show it.' : 'Waiting for ' + name + ' to accept it.'}</p>
+    ${stands(found) ? '' : `<p role="alert">${e(verdict(found))}</p>`}
+    ${await custody(c.client)}
+    <details><summary>Withdraw this confirmation</summary>
+      <form class="jb-form" data-cw-form="withdraw">
+        <p>People who check it with Workproof from now on will see that you withdrew it. Someone who only has an older file may not learn about it until ${day(c.client.status.payload.nextUpdate)}. You cannot undo this, but you can sign a corrected confirmation.</p>
+        ${passphrase(false)}<p role="alert"></p>${submit('Withdraw confirmation','secondary')}</form></details>`);
+}
+function review(job, room, draft, partner, again) {
+  const label = room.confirmation.client?.pin.label ?? job.client;
+  return panel('Read this before you sign',`${again}
+    ${statement({...draft,statement:WORK_STATEMENT,label,issuedAt:Date.now()})}
+    <p>Besides these words, it holds dates and codes that let others check the signature. All your confirmations carry the name ${e(label)} and can be recognised as coming from the same client.</p>
+    <p>These stay out</p><ul>
+      <li>the fee of ${e(room.amount)} ZEC and anything about payment</li>
+      <li>the job title “${e(job.title)}” and the brief</li><li>messages, deliveries and feedback</li></ul>
+    <form class="jb-form" data-cw-form="sign">
+      ${passphrase(!room.confirmation.client)}
+      <p role="alert"></p>${submit('Sign and send to ' + e(partner))}${button('edit','Change the words')}</form>`);
+}
+async function custody(client) {
+  return `<details><summary>Your client code and backup</summary>
+    <p>When someone asks whether these confirmations are really yours, read them this code.</p>
+    <p><code>${await clientCode(client.pin)}</code></p>
+    <p>Your signing key is kept encrypted with your passphrase. Save a copy in case this server loses it.</p>
+    ${button('backup-client','Download encrypted backup','secondary')}</details>`;
+}
+
+async function freelancerRoom({job,room}) {
+  const c = room.confirmation, name = e(job.client);
+  if (!c.contact) return panel(`Let ${name} confirm this job`,`<p>They can sign a short public statement about the finished work. You can then show it to your next client.</p>
+      <form class="jb-form" data-cw-form="contact">${passphrase(await firstTime())}<p role="alert"></p>${submit('Ask for a confirmation')}</form>`);
+  if (c.state === 'none') return panel('Client confirmation',room.stage === 'accepted' ?
+    `<p>${name} can now confirm this job. It will appear here for you to accept.</p>` :
+    `<p>Everything is ready. ${name} can confirm the job once they accept your work.</p>`);
+  if (c.state === 'withdrawn') return panel('Confirmation withdrawn',`${statement(c.record.payload)}
+    <p>The client took this confirmation back. It no longer counts as confirmed work, and people who check it will see that.</p>`);
+  const [found] = await check({confirmations:[{record:c.record}],clients:[c.client]});
+  if (!stands(found)) return panel('Client confirmation',`${words(c.record.payload)}<p role="alert">${e(verdict(found))}</p>`);
+  if (c.state === 'accepted') return panel('Client confirmation',`${statement(c.record.payload)}
+    <p>This is in your confirmed work. ${c.shown ? 'It is shown on your profile and to clients you apply to.' : 'Only you can see it.'}</p>
+    <button type="button" class="secondary" data-go="/profile">Open my confirmed work</button>`);
+  return panel(e(c.record.payload.label) + ' confirmed this job',`${statement(c.record.payload)}
+    <p>Your browser checked the signature. If the words are wrong, ask in the chat for a corrected one.</p>
+    <div class="jb-bar">${button('accept','Accept and show on my profile','primary',`data-slot="${e(c.record.payload.slot)}" data-shown="1"`)}
+      ${button('accept','Accept and keep private','secondary',`data-slot="${e(c.record.payload.slot)}"`)}</div><p role="alert"></p>`);
+}
+async function room(data, partner) {
+  const client = !!data.room.client, {stage} = data.room;
+  if (stage !== 'accepted' && (client || stage !== 'submitted')) return '';
+  try { return await (client ? clientRoom(data,partner) : freelancerRoom(data)); }
+  catch (error) { return panel('Client confirmation',`<p role="alert">${e(error.message)}</p>`); }
+}
+
+/* Your own profile */
+
+let mine;
+async function own() {
+  const [data,{signing}] = await Promise.all([UI.api('/api/confirmations'),UI.api('/api/signing')]);
+  const findings = await check(data);
+  mine = {...data,findings};
+  const waiting = findings.filter(f => f.state === 'offered' && stands(f));
+  const kept = findings.filter(f => f.state === 'accepted');
+  const toggle = item => `<label class="id-option"><input type="checkbox" data-cw-show="${e(item.job)}" ${item.shown ? 'checked' : ''}>
+    <span>Show on my profile<small>${UI.me.profile.visible ? 'Signed-in members can see it, and so can clients you apply to.' : 'Your profile is private, so only clients you apply to can see it.'}</small></span></label>
+    <button type="button" class="plain" data-go="/jobs/${e(item.job)}">Open the job</button>`;
+  return `<section class="cw-section" id="confirmed-work">
+    <div class="g-tabs"><div><h2>Confirmed work</h2></div>
+      ${kept.some(stands) ? button('share','Share outside Workproof','secondary') : ''}</div>
+    ${waiting.map(f => `<p class="cw-waiting"><b dir="auto">${e(f.record.label)}</b> confirmed “${e(f.record.title)}”.
+      <button type="button" class="primary" data-go="/jobs/${e(f.job)}">Read and accept</button></p>`).join('')}
+    ${kept.length ? await groups(kept,data.clients,toggle) + scope :
+      hint('When a client accepts your work, they can confirm it in their own words. You cannot edit confirmations, and they stay separate from your portfolio.')}
+    ${data.keys.length ? button('backup-own','Back up my confirmations') : ''}
+  </section>
+  ${signing ? await given(signing.client) : ''}`;
+}
+async function given(client) {
+  const {nextUpdate,entries} = client.status.payload, count = entries.filter(x => x.status === 'active').length;
+  const over = nextUpdate <= Date.now();
+  return `<section class="cw-section"><h2>Confirmations you gave</h2>
+    ${count ? `<p>${count === 1 ? '1 confirmation' : count + ' confirmations'} ${over ? 'stopped counting on' : 'count until'} ${day(nextUpdate)}. Renew to say they still stand.</p>
+    <details ${over ? 'open' : ''}><summary>Renew for 30 days</summary>
+      <form class="jb-form" data-cw-form="renew">${passphrase(false)}<p role="alert"></p>${submit('Renew','secondary')}</form></details>` :
+      hint('You have withdrawn every confirmation you gave.')}
+    ${await custody(client)}</section>`;
+}
+
+const copyNote = 'Without a request, the file works as a copy. It shows what clients confirmed, but not that you are the one sending it.';
+function shareDialog() {
+  const kept = mine.findings.filter(f => f.state === 'accepted' && proven(f));
+  UI.modal('Share outside Workproof',`<p>Choose what to include. You get one file that anyone can check without an account.</p>
+    <form class="jb-form" data-cw-form="share">
+      <fieldset><legend>Confirmations</legend>${kept.map(f => `<label class="id-option"><input type="checkbox" data-cw-pick="${e(f.job)}" ${stands(f) ? '' : 'disabled'}>
+        <span><b dir="auto">${e(f.record.title)}</b><small>${e(f.record.label)} · ${e(f.record.work)} · ${e(f.record.period)} · ${e(verdict(f))}</small></span></label>`).join('')}</fieldset>
+      <label>Their request, if they sent you one<textarea data-cw-request rows="3" placeholder="WPR1.…" spellcheck="false"></textarea></label>
+      <p data-cw-audience role="status">${copyNote}</p>
+      <div data-cw-answer hidden>${passphrase(false)}</div>
+      ${hint('The file holds only the confirmations you pick. It also shows how many confirmations each client has given in total, without details.')}
+      <p role="alert"></p>${submit('Save one file')}</form>`);
+}
+function previewRequest(field) {
+  const form = field.closest('form'), note = form.querySelector('[data-cw-audience]');
+  const empty = !field.value.trim();
+  form.querySelector('[data-cw-answer]').hidden = empty;
+  if (empty) { note.textContent = copyNote; return; }
+  try {
+    const request = readRequest(field.value);
+    note.textContent = request.expiresAt <= Date.now() ? 'This request has run out. Ask for a new one.' :
+      `This request says it is from “${request.audience}”. Anyone can type a name, so make sure you know who sent it. It works until ${new Date(request.expiresAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}.`;
+  } catch (error) { note.textContent = error.message; }
+}
+async function share(form) {
+  const jobs = Array.from(form.querySelectorAll('[data-cw-pick]:checked'),x => x.dataset.cwPick);
+  if (!jobs.length) throw Error('Choose at least one confirmation.');
+  if (jobs.length > 32) throw Error('Choose up to 32 confirmations.');
+  // Read everything again, so a withdrawal since the page opened is respected.
+  const data = await UI.api('/api/confirmations');
+  const chosen = (await check(data)).filter(f => jobs.includes(f.job));
+  if (chosen.length !== jobs.length || !chosen.every(stands)) throw Error('One of these no longer counts. Reload the page and choose again.');
+  const records = chosen.map(f => f.signed);
+  const issuers = new Set(chosen.map(f => f.record.issuer));
+  const clients = data.clients.filter(c => issuers.has(c.pin.issuer));
+  const text = form.querySelector('[data-cw-request]').value;
+  const request = text.trim() ? readRequest(text) : null;
+  const packet = !request ? await present(records) : await presentRecords({records,request,audience:request.audience,confirmed:true,
+    vaults:await openKeys(data.keys.filter(k => issuers.has(k.issuer)),readPass(form))});
+  const file = makeShare(packet,clients.map(c => c.status),clients.map(c => c.pin));
+  const result = await reviewShare(file,{trusted:clients.map(c => c.pin),request});
+  if (explain(result).tone !== 'good' || (request && !result.control)) throw Error('The file did not pass its own check. Nothing was saved.');
+  download('workproof-confirmations',file);
+  const until = Math.min(...clients.map(c => c.status.payload.nextUpdate));
+  UI.modal('File saved',`<p>Send <b>workproof-confirmations.json</b> to ${request ? `“${e(request.audience)}”` : 'the person who asked'}. They open it here, without an account.</p>
+    <p><code>${e(location.origin)}/proof/check/</code></p>
+    <p>${request ? 'It answers their request once. For another check they need to send you a new request.' : 'Anyone who has the file can pass it on.'} On its own it counts until ${day(until)}.</p>
+    <button type="button" class="primary" data-close>Done</button>`);
+}
+
+function backupDialog() {
+  const name = k => mine.clients.find(c => c.pin.issuer === k.issuer)?.pin.label ?? 'A client who has not confirmed yet';
+  UI.modal('Back up my confirmations',`<p>Each client has a separate encrypted file. Keep them private. You can open them in the <a href="/proof/studio/">file tools</a>.</p>
+    <form class="jb-form" data-cw-form="backup">
+      <label>Client<select data-cw-key>${mine.keys.map((k,i) => `<option value="${i}">${e(name(k))}</option>`).join('')}</select></label>
+      ${passphrase(false)}<p role="alert"></p>${submit('Download encrypted backup')}</form>`);
+}
+async function backup(form) {
+  const key = mine.keys[Number(form.querySelector('[data-cw-key]').value)], pass = readPass(form);
+  const [vault] = await openKeys([key],pass);
+  const client = mine.clients.find(c => c.pin.issuer === key.issuer);
+  let left = 0;
+  for (const f of mine.findings.filter(f => f.state === 'accepted' && f.record.issuer === key.issuer)) {
+    await vault.collect({record:f.signed,pins:[client.pin],statuses:[client.status],confirmed:true}).catch(() => { left++; });
+  }
+  download('workproof-private-backup-' + (client?.pin.label ?? 'client').replace(/[^a-z0-9]+/gi,'-').toLowerCase(),await vault.seal(pass));
+  UI.modal('Backup saved',`<p>Keep the file and the passphrase in different places. Without the passphrase nobody can open it.</p>
+    ${left ? `<p>${left} withdrawn or outdated confirmation${left > 1 ? 's were' : ' was'} left out.</p>` : ''}
+    <button type="button" class="primary" data-close>Done</button>`);
+}
+
+/* Actions */
+
+const forms = {
+  async contact(form, job) {
+    await createContact(job,readPass(form));
+    UI.toast('Ready. Your client can confirm this job.');
+  },
+  compose(form, job) {
+    const draft = Object.fromEntries(Array.from(new FormData(form),([k,v]) => [k,v.trim().replace(/\s+/g,' ')]));
+    if (Object.values(draft).some(v => !v)) throw Error('Fill in all three lines.');
+    drafts.set(job,{...draft,review:true});
+  },
+  async sign(form, id) {
+    const pass = readPass(form), {title,work,period} = drafts.get(id);
+    const {job,room:r} = await UI.api(url(id));
+    const c = r.confirmation, open = await openSigning(pass,c.issuer,job.client);
+    const [whole,fraction = ''] = r.amount.split('.');
+    // The private terms only identify the job inside the encrypted vault, so one
+    // job cannot be confirmed twice. None of them enter the signed words.
+    const record = await open.vault.issue({title,work,period,confirmed:true,paid:false,reissue:c.state === 'withdrawn',
+      contact:{kind:'workproof.holder.v1',chain:'test',issuer:c.issuer,publicKey:c.contact},
+      accepted:{kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:'Workproof job',
+        amountZat:BigInt(whole + fraction.padEnd(8,'0')).toString(),memo:'WP1:' + r.locator}});
+    const [status] = await open.vault.snapshot();
+    await publish(url(id) + '/confirmation',open,pass,status,{record});
+    drafts.delete(id);
+    UI.toast('Confirmed. Save a backup of your signing key when you can.');
+  },
+  async withdraw(form, id) {
+    const pass = readPass(form), {room:r} = await UI.api(url(id));
+    const open = await openSigning(pass);
+    const [status] = await open.vault.revoke(r.confirmation.record.payload.issuance,true);
+    await publish(url(id) + '/confirmation/withdraw',open,pass,status);
+    UI.toast('Confirmation withdrawn.');
+  },
+  async renew(form) {
+    const pass = readPass(form), open = await openSigning(pass);
+    const [status] = await open.vault.snapshot();
+    await publish('/api/signing/renew',open,pass,status);
+    UI.toast('Renewed until ' + day(status.payload.nextUpdate) + '.');
+    await UI.render();
+  },
+  share, backup
+};
+async function run(box, work) {
+  const page = box.closest('.jb-page'), alert = box.querySelector('[role="alert"]');
+  const controls = [...box.querySelectorAll('button')];
+  if (page?.hasAttribute('aria-busy') || controls.some(c => c.disabled)) return;
+  page?.setAttribute('aria-busy','true');
+  alert.textContent = '';
+  controls.forEach(c => { c.disabled = true; });
+  try {
+    await work(page?.dataset.jbId);
+    if (page?.isConnected) await Jobs.refresh(page,box);
+  } catch (error) { alert.textContent = error.message || 'Something went wrong. Try again.'; }
+  finally {
+    controls.forEach(c => { c.disabled = false; });
+    page?.removeAttribute('aria-busy');
+  }
+}
+document.addEventListener('submit',event => {
+  const action = event.target.dataset.cwForm;
+  if (!action) return;
+  event.preventDefault();
+  void run(event.target,job => forms[action](event.target,job));
+});
+document.addEventListener('click',event => {
+  const target = event.target.closest('[data-cw]');
+  if (!target) return;
+  switch (target.dataset.cw) {
+    case 'suggest': return suggest(target);
+    case 'share': return shareDialog();
+    case 'backup-own': return backupDialog();
+    case 'edit': return run(target.closest('form'),job => { drafts.get(job).review = false; });
+    case 'backup-client': return UI.api('/api/signing')
+      .then(({signing}) => download('workproof-private-signing-backup',signing.vault)).catch(err => UI.toast(err.message));
+    case 'accept': return run(target.closest('.cw-panel'),async job => {
+      await UI.api(url(job) + '/confirmation/accept',{method:'POST',body:{slot:target.dataset.slot,shown:!!target.dataset.shown}});
+      UI.toast('Added to your confirmed work.');
+    });
+  }
+});
+document.addEventListener('input',event => {
+  if (event.target.matches('[data-cw-request]')) previewRequest(event.target);
+});
+document.addEventListener('change',async event => {
+  const box = event.target;
+  if (!box.matches('[data-cw-show]')) return;
+  box.disabled = true;
+  try {
+    await UI.api(url(box.dataset.cwShow) + '/confirmation/show',{method:'POST',body:{shown:box.checked}});
+    UI.toast(box.checked ? 'Shown on your profile.' : 'Hidden from your profile.');
+  } catch (error) { box.checked = !box.checked; UI.toast(error.message); }
+  finally { box.disabled = false; }
+});
+
+window.Confirmations = {person,applicant,room,own,deliveryFields,beforeDelivery};

@@ -103,6 +103,7 @@
       return `<section class="people-detail">${toolbar}<h1>Profile unavailable</h1><p>${e(err.message)}</p></section>`;
     }
     const {profile:p,projects} = person;
+    const confirmed = await Confirmations.person(id);
     return `<article class="people-detail" data-person="${e(id)}">
       ${toolbar}
       <div class="g-profile">
@@ -114,7 +115,9 @@
           ${skills(p)}
         </div>
       </div>
+      ${confirmed}
       <div class="g-tabs"><h2>Portfolio</h2></div>
+      <p class="jb-hint">Uploaded by ${e(p.alias)}. Clients have not confirmed these.</p>
       ${projects.length ? `<div class="g-grid">${projects.map(projectCard).join("")}</div>` : "<p>No public projects yet.</p>"}
     </article>`;
   }

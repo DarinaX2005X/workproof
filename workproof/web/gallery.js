@@ -24,7 +24,7 @@
     if (!p) return `<section class="g-empty"><h1>Create your profile</h1>
       <p>Choose a pseudonym and tell clients what you do.</p>
       ${action("editProfile","Create profile","primary")}</section>`;
-    const {jobs}=await UI.api('/api/jobs');
+    const [{jobs},confirmed]=await Promise.all([UI.api('/api/jobs'),Confirmations.own()]);
     const accepted=jobs.filter(job=>(job.applied || job.owner===UI.user.id) && job.stage==='accepted');
     const active=jobs.filter(job=>(job.applied || job.owner===UI.user.id) && !['open','closed','accepted'].includes(job.stage));
     const activity=[...active,...accepted];
@@ -48,7 +48,8 @@
           ${action("editProfile","Edit profile","secondary")}
           <span>${p.visible ? "Listed in search" : "Private profile"}</span></div>
       </section>
-      <div class="g-tabs"><div><h2>Portfolio</h2>${activity.length?action("history","My contracts"):""}<a class="plain" href="/proof/studio/">Work records</a></div>
+      ${confirmed}
+      <div class="g-tabs"><div><h2>Portfolio</h2>${activity.length?action("history","My contracts"):""}</div>
         ${action("add",UI.icon("plus")+" Add project")}</div>
       ${projects.length ? `<div class="g-grid">${projects.map(card).join("")}</div>`
         : `<section class="g-empty"><h2>What have you made?</h2>

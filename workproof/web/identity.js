@@ -148,8 +148,9 @@
           <div>
             <div class="id-byline">
               <button type="button" class="id-change" aria-expanded="false" aria-controls="id-choices" aria-label="Change avatar"><span data-portrait></span>Change</button>
-              <label class="id-field">Pseudonym<input name="alias" required maxlength="32" placeholder="Your alias" spellcheck="false"></label>
+              <label class="id-field">Pseudonym<input name="alias" required maxlength="32" placeholder="Your alias" spellcheck="false"${p?.nameFixed?" readonly":""}></label>
             </div>
+            <p>${p?.nameFixed?"This name is fixed because your jobs and confirmations carry it. Use a separate account for another name.":"You can change this name until you first post a job or apply for one."}</p>
             <div id="id-choices" hidden>${picker()}</div>
             <label class="id-field">Profession<input name="role" maxlength="80" placeholder="What you do"></label>
             <label class="id-field">About you<textarea name="bio" rows="3" maxlength="800" placeholder="Describe the work you offer."></textarea></label>

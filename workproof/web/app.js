@@ -58,7 +58,7 @@
       <section><h1>Take your work history with you</h1>
         <p>Find freelance work under a pseudonym. Give your next client a way to check completed jobs without seeing your invoices.</p>
         <div class="portraits" aria-hidden="true">${['ari','noa','mika','roan','linn','tai'].map(avatar).join('')}</div>
-        <a href="/proof/reader/">Check a work record without signing in</a>
+        <a href="/proof/check/">Check a work record without signing in</a>
       </section>
       <form id="access" data-mode="${mode}">
         <h2>${fresh?'Create an account':'Sign in'}</h2>
@@ -69,7 +69,17 @@
         <button class="primary">${fresh?'Create account':'Sign in'}</button>
         <button type="button" class="plain" data-mode="${fresh?'login':'register'}">${fresh?'Already registered? Sign in':'Create a new account'}</button>
       </form>
+      ${UI.demo?`<section class="jb-stack demo-accounts"><h2>Demo accounts</h2>
+        <p>These people and jobs are fictional. Choose one to look around. Nothing here is kept after the demo stops.</p>
+        ${UI.demo.accounts.map(a=>`<button type="button" class="people-row" data-demo="${esc(a.handle)}">${avatar(a.avatar)}
+          <span class="people-summary"><strong>${esc(a.alias)}</strong><span class="people-role">${esc(a.role)}</span></span></button>`).join('')}
+      </section>`:''}
     </div>`;
+  }
+  async function signIn(mode,body){
+    UI.user=await api('/api/'+mode,{method:'POST',body});
+    await refreshMe();
+    await render();
   }
   function settlement(job,room){
     const name=String(room.paymentName||'').replace(/\.zcash$/,'');
@@ -87,14 +97,12 @@
       ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p><button class="primary" data-export="request">Save payment request</button>`:client?'<p>No supported testnet name was agreed. Confirm the destination independently.</p>':''}
       <button class="secondary" data-export="claim">Save accepted terms</button>
       <p class="fine">${client?'In Zingo testnet History, review the request against your independently agreed destination.':'Open the incoming transfer in Zingo testnet History and compare the accepted terms.'} These private files contain the fee and job reference. No payment is automatic.</p>
-      <h3>${client?'Confirm paid work':'Keep your confirmation'}</h3>
-      <p>${client?'After checking payment, sign a separate statement for the freelancer. Only the words you approve will appear in the record.':'Give the client your relationship contact. Save their signed statement in an encrypted file and choose which jobs to show a new buyer.'}</p>
-      <a href="/proof/studio/#${client?'issuer':'holder'}">${client?'Open client signing tools':'Open my work records'}</a>
+      <p class="fine">Payment and the client’s confirmation are separate. One does not prove the other.</p>
     </section>`;
   }
   const mount=html=>{$('#work').innerHTML=html;};
   function go(to){
-    if(to==='/proof/reader/'){location.assign(to);return;}
+    if(to.startsWith('/proof/')){location.assign(to);return;}
     close();
     clearTimeout(timer);$('#feedback').textContent='';
     if(location.pathname+location.hash!==to) history.pushState({},'',to);
@@ -137,6 +145,11 @@
     if(!btn)return;
     if(btn.dataset.go)go(btn.dataset.go);
     if(btn.hasAttribute('data-close'))close();
+    if(btn.dataset.demo){
+      btn.disabled=true;
+      try{await signIn('login',{handle:btn.dataset.demo,password:UI.demo.password});}
+      catch(err){toast(err.message);btn.disabled=false;}
+    }
     if(btn.dataset.mode)mount(auth(btn.dataset.mode));
     if(btn.id==='logout'){
       try{await api('/api/logout',{method:'POST'});location.replace('/');}catch(err){toast(err.message);}
@@ -154,15 +167,14 @@
     event.preventDefault();
     const submit=form.querySelector('.primary');submit.disabled=true;
     try{
-      UI.user=await api('/api/'+form.dataset.mode,{method:'POST',body:Object.fromEntries(new FormData(form))});
-      await refreshMe();
-      await render();
+      await signIn(form.dataset.mode,Object.fromEntries(new FormData(form)));
     }catch(err){form.querySelector('[role=alert]').textContent=err.message;}
     finally{submit.disabled=false;}
   });
   window.addEventListener('popstate',()=>{close();void render();});
   (async()=>{
     try{
+      UI.demo=(await api('/api/demo')).demo;
       UI.user=(await api('/api/session')).user;
       if(UI.user)await refreshMe();
       await render();

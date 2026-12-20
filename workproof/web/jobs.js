@@ -286,6 +286,7 @@
       <div class="hire-fee"><strong>${e(a.amount)} ZEC</strong><span>${Number(a.amount) > Number(job.amount) ? 'Above budget' : Number(a.amount) === Number(job.amount) ? 'At budget' : 'Below budget'}</span></div>
       ${skills(p)}
       ${copy(a.message)}
+      ${a.confirmedWork}
       <details><summary>Application profile</summary>
         ${p.bio ? copy(p.bio) : hint('No bio provided.')}
         ${p.showName && p.zns ? hint('Self-reported ZNS name · '+e(p.zns)) : ''}
@@ -352,18 +353,18 @@
       </details>`;
     }).join('');
     let actions = '';
-    if (accepted) actions = UI.settlement(job,room);
+    if (accepted) actions = room.panel + UI.settlement(job,room);
     else if (room.stage === 'submitted' && client) {
       actions = `<details class="rm-accept"><summary>Accept work</summary>
         ${form('accept', hint('Accepting version ' + e(latest?.number) + ' closes review and opens the payment step. No funds move here.') +
           submit('Confirm acceptance'))}</details>
         ${form('revise',area('text','Feedback',2000,'',3) + submit('Request revision','secondary'))}`;
     } else if (!client && (revision || room.stage === 'agreed')) {
-      actions = form('submit', area('text','Delivery',12000,revision ? room.delivery : '',6) +
+      actions = form('submit', area('text','Delivery',12000,revision ? room.delivery : '',6) + room.fields +
         hint(revision ? 'Edit your last delivery above. Earlier versions stay available for comparison.' :
           'Submit all milestones together. The client can accept this delivery or request changes.') +
         submit(revision ? 'Submit revision' : 'Submit work'));
-    }
+    } else actions = room.panel;
     return `<div class="rm-delivery jb-stack">${history ? '<div>'+history+'</div>' : ''}${actions}</div>`;
   }
 
@@ -381,9 +382,11 @@
     </section>`;
   }
 
+  const partnerName = ({applications,room}) =>
+    applications.find(a => a.applicant === room.freelancer)?.profile.alias || 'Freelancer';
   function workroom({job, applications, room}) {
     const client = room.client === UI.user.id;
-    const freelancer = applications.find(a => a.applicant === room.freelancer)?.profile.alias || 'Freelancer';
+    const freelancer = partnerName({applications,room});
     const partner = client ? freelancer : job.client;
     const mine = client ? room.clientAgreed : room.freelancerAgreed;
     const theirs = client ? room.freelancerAgreed : room.clientAgreed;
@@ -420,11 +423,19 @@
     </div>`;
   }
 
-  const applicationsCount = data => data.job.stage + ':' + data.applications.length;
+  const applicationsCount = ({job,applications,room}) => {
+    const c = room?.confirmation;
+    return [job.stage,applications.length,c?.state,c?.record?.signature,c?.contact].join(':');
+  };
   async function detail(id) {
     const data = await UI.api('/api' + path(id));
     const {job,room} = data;
     const owner = job.owner === UI.user.id;
+    for (const a of room ? [] : data.applications) a.confirmedWork = await Confirmations.applicant(a.confirmed);
+    if (room) {
+      room.panel = await Confirmations.room(data,owner ? partnerName(data) : job.client);
+      room.fields = await Confirmations.deliveryFields(data);
+    }
     if(location.pathname===path(id) && owner){
       document.querySelectorAll('.mast nav [data-go]').forEach(b=>{
         if(b.dataset.go==='/post')b.setAttribute('aria-current','page');
@@ -599,6 +610,7 @@
       }
       page.setAttribute('aria-busy', 'true');
       button.disabled = true;
+      if (action === 'submit') await Confirmations.beforeDelivery(f, page.dataset.jbId);
       const response = await UI.api(url, {method:'POST', body});
       if (!page.isConnected) return;
       if (action === 'publish') UI.go(path(response.job.id));
@@ -611,5 +623,5 @@
     }
   });
 
-  window.Jobs = {view, post, detail};
+  window.Jobs = {view, post, detail, refresh:refreshPage};
 })();
