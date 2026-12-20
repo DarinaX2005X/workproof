@@ -101,6 +101,9 @@ function show(review) {
 }
 
 function trust(part, client) {
+  if (client.trust !== 'confirmed') add(part,'p',client.trust === 'listed' ?
+    `You trust this key because Workproof, not the file, says it belongs to the client account ${client.label}. Workproof does not check who runs that account.` :
+    'The key came inside this file. It shows that nothing was changed after signing, but not whose key it is.');
   const details = add(part,'details');
   if (client.trust === 'confirmed') {
     const pin = load(localStorage,known,[]).find(p => refOf(p) === refOf(client));
@@ -113,9 +116,6 @@ function trust(part, client) {
     });
     return;
   }
-  add(part,'p',client.trust === 'listed' ?
-    `You trust this key because Workproof, not the file, says it belongs to the client account ${client.label}. Workproof does not check who runs that account.` :
-    'The key came inside this file. It shows that nothing was changed after signing, but not whose key it is.');
   details.open = client.trust === 'unchecked';
   add(details,'summary',`Make sure it is really ${client.label}`);
   add(details,'p',`Find ${client.label} yourself, not through the freelancer, and ask for their client code. Type it here. If it matches, this browser remembers them.`);
@@ -201,7 +201,8 @@ $('copy').addEventListener('click',async () => {
 });
 async function openFile(read) {
   $('error').textContent = '';
-  $('answer').hidden = $('meaning').hidden = true;
+  $('answer').hidden = true;
+  $('meaning').hidden = false;
   note = '';
   answered = false;
   asked = new Set();

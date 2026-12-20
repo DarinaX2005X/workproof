@@ -11,6 +11,7 @@ import path from 'node:path';
 import {once} from 'node:events';
 import {parseArgs} from 'node:util';
 import {createServer} from '../server/main.mjs';
+import {startDemo} from '../demo.mjs';
 
 const {values} = parseArgs({options:{headed:{type:'boolean'},shots:{type:'string'}}});
 function playwright() {
@@ -35,7 +36,7 @@ await once(server,'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
 const browser = await launch();
 const problems = [];
-let shot = 0;
+let shot = 0, demo;
 
 async function person() {
   const context = await browser.newContext({viewport:{width:1280,height:900}});
@@ -417,6 +418,50 @@ try {
     assert.equal(await artist.locator('#confirmed-work .cw-client').count(),2);
     assert.match(await text(artist,'#confirmed-work'),/a newer key.*an earlier key/s);
   });
+  demo = await startDemo({dir:await mkdtemp(path.join(dir,'demo-'))});
+  const stranger = await person();
+  const example = async (name,words) => {
+    await stranger.click(`[data-example=${name}]`);
+    await stranger.waitForSelector('#answer:not([hidden]) >> text=' + words);
+    return text(stranger,'#answer');
+  };
+  await step('a stranger tells two jobs from two stages of one job',stranger,async () => {
+    await stranger.goto(demo.origin + '/proof/check/');
+    assert.match(await text(stranger,'#meaning'),/What the client signed.*What only the wallets can check.*What you cannot learn here/s);
+    assert.match(await example('two','Someone using the name Fennel Press'),/2 separate jobs.*The key came inside this file/s);
+    await stranger.click('text=Ask Workproof');
+    await stranger.waitForSelector('text=2 jobs confirmed by Fennel Press');
+    const two = await text(stranger,'#answer');
+    assert.equal(two.match(/A separate job/g).length,2);
+    assert.equal(two.match(/Signature valid, confirmation current/g).length,2);
+    assert.match(two,/You trust this key because Workproof, not the file/);
+    assert.doesNotMatch(await text(stranger,'body'),/WP1:|\.zcash|payment proven|\d ZEC/i);
+    const stages = await example('stages','1 job in 2 stages');
+    assert.equal(stages.match(/One of 2 stages of the same job/g).length,2);
+    assert.doesNotMatch(stages,/separate job|repeat work/);
+  });
+  await step('a stranger sees a changed file and a withdrawal',stranger,async () => {
+    await example('changed','Do not rely on this file');
+    assert.equal(await stranger.locator('#meaning').isVisible(),false);
+    assert.doesNotMatch(await example('old','The file is intact'),/withdrawn by the client/i);
+    await stranger.click('text=Ask Workproof');
+    await stranger.waitForSelector('h2:has-text("Withdrawn by the client")');
+  });
+  for (const [handle,link,file,kind] of [['mika','Check payment in Zingo','claim','acceptance'],['fennel','Pay in Zingo','request','request']]) {
+    await step(`${handle} gets from the finished job to the wallet steps`,stranger,async () => {
+      await stranger.context().clearCookies();
+      await stranger.goto(demo.origin + '/?login');
+      await stranger.click(`[data-demo=${handle}]`);
+      await stranger.waitForSelector('.person[data-profile]');
+      await stranger.click('[role=tab]:has-text("Contracts")');
+      await stranger.click('#g-contracts li:has-text("Spring catalogue") >> text=' + link);
+      await stranger.waitForSelector('#wallet');
+      assert.match(await text(stranger,'.facts'),/Client accepted the work.*Workproof does not know it.*Signature valid, confirmation current/s);
+      const terms = JSON.parse(await readFile(await saved(stranger,() => stranger.click(`.path [data-export=${file}]`)),'utf8'));
+      assert.equal(terms.kind,`workproof.${kind}.v1`);
+      assert.equal(terms.amountZat,'140000000');
+    });
+  }
   assert.deepEqual(problems,[],'the pages reported errors');
   console.log('The whole journey works.');
 } catch (error) {
@@ -426,6 +471,10 @@ try {
   process.exitCode = 1;
 } finally {
   await browser.close();
+  if (demo) {
+    demo.server.closeAllConnections();
+    await new Promise(resolve => demo.server.close(resolve));
+  }
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
   await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
