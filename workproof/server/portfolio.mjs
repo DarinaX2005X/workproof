@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 
 const avatars = new Set(['ari', 'roan', 'linn', 'mika', 'tai', 'noa']);
 const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm']);
+const pendingLifetime = 24 * 60 * 60 * 1000;
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const mediaPattern = new RegExp('^/api/media/(' + uuid + ')$');
 const peoplePattern = new RegExp('^/api/people/(' + uuid + ')$');
@@ -20,7 +21,8 @@ export function init(db) {
       avatar TEXT NOT NULL, visible INTEGER NOT NULL, showName INTEGER NOT NULL, zns TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS portfolio_media (
-      id TEXT PRIMARY KEY, uid TEXT NOT NULL, type TEXT NOT NULL, bytes INTEGER NOT NULL
+      id TEXT PRIMARY KEY, uid TEXT NOT NULL, type TEXT NOT NULL, bytes INTEGER NOT NULL,
+      uploaded_at INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS portfolio_projects (
       id TEXT PRIMARY KEY, uid TEXT NOT NULL, title TEXT NOT NULL,
@@ -28,6 +30,10 @@ export function init(db) {
     );
     CREATE INDEX IF NOT EXISTS portfolio_projects_uid ON portfolio_projects(uid);
   `);
+  if (!db.prepare('PRAGMA table_info(portfolio_media)').all().some(column => column.name === 'uploaded_at')) {
+    db.exec('ALTER TABLE portfolio_media ADD COLUMN uploaded_at INTEGER NOT NULL DEFAULT 0');
+    db.prepare('UPDATE portfolio_media SET uploaded_at=?').run(Date.now());
+  }
 }
 
 function transaction(db, work) {
@@ -150,6 +156,28 @@ async function removeFiles(ctx, ids) {
   await Promise.all(ids.filter(Boolean).map(id => unlink(join(mediaDir(ctx), id)).catch(() => {})));
 }
 
+async function prunePending(ctx) {
+  const ids = transaction(ctx.db, () => {
+    const stale = ctx.db.prepare(`SELECT m.id FROM portfolio_media m
+      WHERE m.uid=? AND m.uploaded_at<? AND NOT EXISTS (
+        SELECT 1 FROM portfolio_projects p WHERE p.image='/api/media/' || m.id OR p.video='/api/media/' || m.id
+      )`).all(ctx.uid, Date.now() - pendingLifetime);
+    return stale.map(row => unlinkIfUnused(ctx, '/api/media/' + row.id));
+  });
+  await removeFiles(ctx, ids);
+}
+
+async function deletePending(ctx, id) {
+  const removed = transaction(ctx.db, () => {
+    if (!ctx.db.prepare('SELECT 1 FROM portfolio_media WHERE id=? AND uid=?').get(id, ctx.uid)) ctx.fail(404, 'Media not found');
+    const deleted = unlinkIfUnused(ctx, '/api/media/' + id);
+    if (!deleted) ctx.fail(409, 'Media is attached to a project');
+    return deleted;
+  });
+  await removeFiles(ctx, [removed]);
+  ctx.send(200, {ok:true});
+}
+
 async function upload(ctx) {
   const type = ctx.req.headers['content-type'];
   if (!mediaTypes.has(type)) ctx.fail(415, 'Unsupported media type');
@@ -168,6 +196,7 @@ async function upload(ctx) {
   }
   const bytes = Buffer.concat(chunks, total);
   if (!signature(type, bytes)) ctx.fail(400, 'Media content does not match its type');
+  await prunePending(ctx);
   const id = randomUUID();
   await mkdir(mediaDir(ctx), { recursive: true });
   const file = join(mediaDir(ctx), id);
@@ -176,7 +205,7 @@ async function upload(ctx) {
     transaction(ctx.db, () => {
       const usage = ctx.db.prepare('SELECT count(*) AS count, coalesce(sum(bytes),0) AS bytes FROM portfolio_media WHERE uid=?').get(ctx.uid);
       if (usage.count >= 200 || usage.bytes + total > 250 * 1024 * 1024) ctx.fail(413, 'Portfolio storage limit reached');
-      ctx.db.prepare('INSERT INTO portfolio_media(id,uid,type,bytes) VALUES(?,?,?,?)').run(id,ctx.uid,type,total);
+      ctx.db.prepare('INSERT INTO portfolio_media(id,uid,type,bytes,uploaded_at) VALUES(?,?,?,?,?)').run(id,ctx.uid,type,total,Date.now());
     });
   } catch (error) {
     await unlink(file);
@@ -257,6 +286,8 @@ export async function handle(ctx) {
     await upload(ctx);
   } else if (mediaId && method === 'GET') {
     await serveMedia(ctx,mediaId);
+  } else if (mediaId && method === 'DELETE') {
+    await deletePending(ctx,mediaId);
   } else if (path === '/api/projects' && method === 'POST') {
     const body = await ctx.read(18000);
     const id = randomUUID();

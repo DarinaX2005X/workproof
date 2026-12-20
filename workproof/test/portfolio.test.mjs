@@ -133,3 +133,32 @@ test('video range reads require ownership or a listed attachment', async t => {
   assert.deepEqual(suffix.data,video.subarray(-3));
   assert.equal((await request(bob,url,'GET',undefined,{Range:'bytes=100-'})).status,416);
 });
+
+test('pending media can be dropped and stale owner uploads expire without touching attachments or other owners', async t => {
+  const env = await setup(t), {request} = env;
+  await request(alice,'/api/me','PUT',profile);
+  await request(bob,'/api/me','PUT',{...profile,alias:'Bob'});
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+y0ngAAAAASUVORK5CYII=','base64');
+  const upload = async uid => (await request(uid,'/api/media','POST',png,{'Content-Type':'image/png'})).data.url;
+  const removed = await upload(alice);
+  assert.equal((await request(bob,removed,'DELETE')).status,404);
+  assert.deepEqual((await request(alice,removed,'DELETE')).data,{ok:true});
+  assert.equal((await request(alice,removed,'DELETE')).status,404);
+  const pending = await upload(alice);
+  const attached = await upload(alice);
+  const other = await upload(bob);
+  const recent = await upload(alice);
+  await request(alice,'/api/projects','POST',{title:'Linked',description:'',image:attached,video:'',visible:true});
+  assert.equal((await request(alice,attached,'DELETE')).status,409);
+  assert.equal((await request(bob,attached,'DELETE')).status,404);
+  const old = Date.now() - 25 * 60 * 60 * 1000;
+  for (const url of [pending,attached,other]) env.db.prepare('UPDATE portfolio_media SET uploaded_at=? WHERE id=?').run(old,url.split('/').at(-1));
+  const next = await upload(alice);
+  assert.equal((await request(alice,pending)).status,404);
+  assert.equal((await request(alice,attached)).status,200);
+  assert.equal((await request(bob,other)).status,200);
+  assert.equal((await request(alice,recent)).status,200);
+  assert.equal((await request(alice,next)).status,200);
+  assert.equal(env.db.prepare('SELECT count(*) AS n FROM portfolio_media WHERE uid=?').get(alice).n,3);
+  assert.equal((await readdir(join(env.dir,'portfolio-media'))).length,4);
+});
