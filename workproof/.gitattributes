@@ -1,0 +1,4 @@
+# The rule at the root treats every file as text, which damages fonts and films.
+*.woff2 binary
+*.webp binary
+*.mp4 binary
