@@ -50,8 +50,8 @@ function transaction(db, work) {
 const signing = (db,uid) => db.prepare('SELECT * FROM client_signing WHERE uid=?').get(uid);
 const keyFor = (db,uid,client) => db.prepare('SELECT publicKey,vault FROM freelancer_keys WHERE uid=? AND client=?').get(uid,client);
 const confirmation = (db,job) => db.prepare('SELECT * FROM confirmations WHERE job=?').get(job);
-// Signed records name a client by this random ID. The account ID would lead from
-// an old signed name to whatever the same person calls themselves today.
+// Signed records name a client by this random ID, so a shared file never contains
+// an account ID.
 function issuerOf(db, uid) {
   db.prepare('INSERT OR IGNORE INTO client_ids VALUES (?,?)').run(uid,randomId());
   return db.prepare('SELECT issuer FROM client_ids WHERE uid=?').get(uid).issuer;
@@ -61,8 +61,8 @@ const pinOf = (db,row) => ({issuer:issuerOf(db,row.uid),label:row.label,keyVersi
 const entriesOf = row => new Map(JSON.parse(row.status).payload.entries.map(e => [e.slot,e.status]));
 const withdrawn = (row,item) => entriesOf(row).get(item.slot) !== 'active';
 
-// The name they signed with and nothing about the account behind it. A renamed
-// or hidden profile must not show up next to the old name.
+// The name they signed with and nothing else about the account. It never depends
+// on whether the profile is listed.
 function clientView(db, uid) {
   const row = signing(db,uid);
   return row ? {pin:pinOf(db,row),status:JSON.parse(row.status)} : null;
@@ -140,14 +140,10 @@ async function confirm(ctx, job) {
     pin = {issuer,label:body.client?.label,keyVersion:1,publicKey:body.client?.publicKey,
       statusKey:body.client?.statusKey,source:'New client'};
     parsed(fail,() => validatePins([pin]));
-    // The name in this contract, not a later one the freelancer has never seen.
     if (pin.label !== job.name) fail(400,'Sign with the name you used for this job.');
     if (body.version !== 0) fail(409,'Your signing keys are no longer on this server.');
     if (db.prepare('SELECT 1 FROM client_signing WHERE label=?').get(pin.label)) {
       fail(409,'Another client already signs confirmations under this name.');
-    }
-    if (db.prepare('SELECT 1 FROM profiles WHERE alias=? COLLATE NOCASE AND uid<>?').get(pin.label,uid)) {
-      fail(409,'You gave up this name and another account uses it now, so you cannot sign with it.');
     }
   }
   const packet = await Promise.resolve().then(() => present([body.record])).catch(() => fail(400,'The signed data is incomplete or invalid.'));

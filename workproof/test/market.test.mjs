@@ -63,9 +63,10 @@ test('two accounts negotiate, deliver, revise and accept with optimistic concurr
   const {applications:[a]} = await call(client,url);
   assert.equal(a.profile.zns,'');
   await call(client,url+'/hire',{applicationId:a.id});
-  await profile(worker,'New alias','changed.zcash');
+  await assert.rejects(profile(worker,'New alias'),{code:409});
+  await profile(worker,'Lin','changed.zcash');
   const start = await room(worker);
-  assert.equal(start.client,null); // The account behind the contract name stays private.
+  assert.equal(start.client,null); // The freelancer sees a name, not an account ID.
   assert.equal((await room(client)).client,client);
   assert.equal(start.freelancer,worker);
   assert.equal(start.amount,proposal.amount);

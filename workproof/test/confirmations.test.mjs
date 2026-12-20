@@ -232,67 +232,48 @@ test('a confirmation cannot claim a payment, precede acceptance or borrow a name
   assert.equal(record.payload.statement,PAID_STATEMENT);
   await client(path + '/confirmation',{...good,record},400);
   await client(path + '/confirmation',good);
-  await client.rename('Renamed Press');
-  const copycat = await w.account('copycat','Fennel Press');
-  const theirs = await w.room(copycat,artist,'Fake');
-  await artist(theirs + '/contact',(await w.contact(artist,theirs)).body);
-  await copycat(theirs + '/confirmation',await w.sign(copycat,theirs,artist),409);
 });
 
-test('a later name never appears next to the name a client signed with',async t => {
+test('one account keeps one public name once it has posted, applied or signed',async t => {
+  const w = await start(t);
+  const client = await w.account('client','Draft Name'), artist = await w.account('artist','Mika');
+  await client.rename('Alpine Press'); // Free until the first job.
+  for (const taken of ['ALPINE PRESS','alpine  press','Alpine\u00a0Press','Ａlpine Press','Alpine\u200b Press']) {
+    await assert.rejects(artist.rename(taken),/Alias already in use/);
+  }
+  const path = await w.room(client,artist,'One');
+  for (const api of [client,artist]) await assert.rejects(api.rename('Second Name'),/name is fixed/);
+  await client.rename('Alpine Press',false); // Everything else can still change.
+  assert.equal((await client('me')).profile.nameFixed,true);
+
+  await artist(path + '/contact',(await w.contact(artist,path)).body);
+  const offer = await w.sign(client,path,artist);
+  await client(path + '/confirmation',{...offer,client:{...offer.client,label:'Second Name'}},400);
+  await client(path + '/confirmation',offer);
+});
+
+test('a hidden, missing or unknown client looks the same to everyone',async t => {
   const w = await start(t);
   const client = await w.account('client','Alpine Press'), artist = await w.account('artist','Mika');
   const other = await w.account('other','Nosy'), visitor = w.visitor();
-  const path = await w.room(client,artist,'One'), unsigned = await w.room(client,artist,'Two');
+  const path = await w.room(client,artist,'One');
   const {room:{confirmation:{issuer}}} = await artist(path);
-  const unknown = async api => {
+  for (const api of [visitor,other,artist]) {
     const replies = [];
     for (const id of [issuer,'AAAAAAAAAAAAAAAAAAAAAA',client.id,other.id,'%20','']) replies.push(await api('clients/' + id,undefined,404));
-    return new Set(replies.map(r => JSON.stringify(r)));
-  };
-  // A client who never signed looks exactly like one who never existed.
-  for (const api of [visitor,other]) assert.equal((await unknown(api)).size,1);
-
+    assert.equal(new Set(replies.map(r => JSON.stringify(r))).size,1);
+  }
   await artist(path + '/contact',(await w.contact(artist,path)).body);
-  await client.rename('Quiet Harbour',false); // Renamed and hidden before signing for the first time.
   const offer = await w.sign(client,path,artist);
-  assert.equal(offer.client.label,'Alpine Press');
   await client(path + '/confirmation',offer);
   await artist(path + '/confirmation/accept',{slot:offer.record.payload.slot,shown:true});
-
-  const views = async () => {
-    const seen = [];
-    for (const api of [artist,other]) {
-      seen.push(await api('people/' + artist.id + '/confirmations'),await api('jobs'));
-    }
-    seen.push(await artist(path),await artist(unsigned),await artist('confirmations'),await visitor('clients/' + issuer));
-    return JSON.stringify(seen);
-  };
-  const hidden = await views();
-  assert.match(hidden,/Alpine Press/);
-  for (const listed of [false,true]) {
-    for (const name of ['Quiet Harbour','Third Name']) {
-      await client.rename(name,listed);
-      const now = await views();
-      assert.doesNotMatch(now,/Quiet Harbour|Third Name/);
-      assert.ok(!now.includes(client.id),'the account ID would lead to the new name');
-      assert.equal(now,hidden);
-    }
-  }
-  // Removing the profile changes nothing either. The signed name stands alone.
+  const views = async () => JSON.stringify(await Promise.all([artist(path),other('people/' + artist.id + '/confirmations'),visitor('clients/' + issuer)]));
+  const listed = await views();
+  assert.ok(!listed.includes(client.id));
+  await client.rename('Alpine Press',false);
+  assert.equal(await views(),listed);
   w.sql('DELETE FROM profiles WHERE uid=?',client.id);
-  assert.equal(await views(),hidden);
-  await other('people/' + client.id,undefined,404);
+  assert.equal(await views(),listed);
   assert.deepEqual(await other('people/' + client.id + '/confirmations',undefined,404),
     await other('people/' + randomUUID() + '/confirmations',undefined,404));
-});
-
-test('a first signature cannot take a name that now belongs to someone else',async t => {
-  const w = await start(t);
-  const client = await w.account('client','Fennel Press'), artist = await w.account('artist','Mika');
-  const path = await w.room(client,artist,'One');
-  await artist(path + '/contact',(await w.contact(artist,path)).body);
-  await client.rename('Other Name');
-  await w.account('second','Fennel Press');
-  await client(path + '/confirmation',await w.sign(client,path,artist),409);
 });

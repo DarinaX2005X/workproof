@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { getProfile } from './portfolio.mjs';
+import { fixName, getProfile } from './portfolio.mjs';
 import * as confirmations from './confirmations.mjs';
 
 export function init(db) {
@@ -53,6 +53,10 @@ export function init(db) {
       SELECT job,1,feedback,stage FROM market_rooms WHERE stage IN ('revision','accepted');
   `);
   confirmations.init(db);
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='profiles'").get()) {
+    db.exec(`UPDATE profiles SET nameFixed=1 WHERE uid IN
+      (SELECT owner FROM market_jobs UNION SELECT applicant FROM market_applications)`);
+  }
 }
 
 function field(value, name, max, fail) {
@@ -94,8 +98,7 @@ const jobQuery = `
          j.owner=:viewer AS mine
   FROM market_jobs j LEFT JOIN market_rooms r ON r.job=j.id`;
 
-// The account behind a posting stays private. Its ID would connect the name used
-// here with the name the same person uses today.
+// A posting shows the client's name. The account ID stays private.
 function jobView({id,owner,client,title,skill,brief,zats,due,stage,applied,mine}) {
   return {id,owner:mine ? owner : null,client,title,skill,brief,amount:amount(zats),due,stage,applied:!!applied};
 }
@@ -145,6 +148,7 @@ function publish(ctx, body) {
     id,uid,client.alias,field(body.title,'a title',100,fail),field(body.skill,'a skill',80,fail),
     field(body.brief,'a project brief',4000,fail),zats(body.amount,fail),date(body.due,fail)
   );
+  fixName(db,uid);
   return {job:findJob(ctx,id)};
 }
 
@@ -159,6 +163,7 @@ function apply({db,uid,fail}, job, body) {
     randomUUID(),job.id,uid,JSON.stringify(profile),field(body.message,'a proposal',2000,fail),
     zats(body.amount,fail)
   );
+  fixName(db,uid);
 }
 
 function hire({db,uid,fail}, job, body) {

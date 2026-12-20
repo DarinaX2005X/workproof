@@ -30,6 +30,9 @@ export function init(db) {
     );
     CREATE INDEX IF NOT EXISTS portfolio_projects_uid ON portfolio_projects(uid);
   `);
+  if (!db.prepare('PRAGMA table_info(profiles)').all().some(column => column.name === 'nameFixed')) {
+    db.exec('ALTER TABLE profiles ADD COLUMN nameFixed INTEGER NOT NULL DEFAULT 0');
+  }
   if (!db.prepare('PRAGMA table_info(portfolio_media)').all().some(column => column.name === 'uploaded_at')) {
     db.exec('ALTER TABLE portfolio_media ADD COLUMN uploaded_at INTEGER NOT NULL DEFAULT 0');
     db.prepare('UPDATE portfolio_media SET uploaded_at=?').run(Date.now());
@@ -48,11 +51,24 @@ function transaction(db, work) {
   }
 }
 
+// The only way two names are compared. Case, spacing, full-width letters and
+// invisible characters make no difference.
+export function nameKey(name) {
+  return name.normalize('NFKC').replace(/[\p{Cf}\p{Cc}]/gu,'').toUpperCase().toLowerCase()
+    .normalize('NFKC').replace(/\s+/gu,' ').trim();
+}
+// Jobs, applications and signed confirmations carry the name from here on.
+export function fixName(db, uid) {
+  db.prepare('UPDATE profiles SET nameFixed=1 WHERE uid=?').run(uid);
+}
+
 export function getProfile(db, uid, scope = 'public') {
-  const row = db.prepare('SELECT alias,role,bio,skills,avatar,visible,showName,zns FROM profiles WHERE uid=?').get(uid);
+  const row = db.prepare('SELECT alias,role,bio,skills,avatar,visible,showName,zns,nameFixed FROM profiles WHERE uid=?').get(uid);
   if (!row || (scope === 'public' && !row.visible)) return null;
+  const {nameFixed,...profile} = row;
   return {
-    ...row,
+    ...profile,
+    ...(scope === 'owner' ? {nameFixed:Boolean(nameFixed)} : {}),
     skills: JSON.parse(row.skills),
     visible: Boolean(row.visible),
     showName: Boolean(row.showName),
@@ -264,7 +280,11 @@ export async function handle(ctx) {
   } else if (path === '/api/me' && method === 'PUT') {
     const profile = validateProfile(ctx,await ctx.read(300000));
     transaction(db,() => {
-      if (db.prepare('SELECT 1 FROM profiles WHERE alias=? COLLATE NOCASE AND uid<>?').get(profile.alias,uid)) ctx.fail(409,'Alias already in use');
+      const old = getProfile(db,uid,'owner');
+      if (old?.nameFixed && old.alias !== profile.alias) ctx.fail(409,'Your name is fixed because you already posted or applied with it. Use a separate account for another name.');
+      const key = nameKey(profile.alias);
+      if (!key) ctx.fail(400,'Invalid alias');
+      if (db.prepare('SELECT alias FROM profiles WHERE uid<>?').all(uid).some(row => nameKey(row.alias) === key)) ctx.fail(409,'Alias already in use');
       db.prepare(`INSERT INTO profiles(uid,alias,role,bio,skills,avatar,visible,showName,zns) VALUES(?,?,?,?,?,?,?,?,?)
         ON CONFLICT(uid) DO UPDATE SET alias=excluded.alias,role=excluded.role,bio=excluded.bio,skills=excluded.skills,avatar=excluded.avatar,visible=excluded.visible,showName=excluded.showName,zns=excluded.zns`
       ).run(uid,profile.alias,profile.role,profile.bio,JSON.stringify(profile.skills),profile.avatar,profile.visible,profile.showName,profile.zns);
