@@ -33,6 +33,30 @@ async function readText(file: File): Promise<string | undefined> {
   }
 }
 
+/** A button for a file that is read at once, so no picker is left saying that nothing was chosen. */
+function FileButton({ label, onFile }: { label: string; onFile: (file: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Button variant="secondary" onClick={() => input.current?.click()}>
+        {label}
+      </Button>
+      <input
+        ref={input}
+        hidden
+        type="file"
+        accept=".json,application/json"
+        aria-label={label}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) onFile(file);
+        }}
+      />
+    </>
+  );
+}
+
 function RequestReview({ request }: { request: Request }) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -118,18 +142,7 @@ function RequestReview({ request }: { request: Request }) {
     <>
       <strong>{request.name}.zcash</strong>
       {!request.binding && !changed && (
-        <label>
-          {t("workproof.statement-load")}
-          <input
-            type="file"
-            accept=".json,application/json"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void loadStatement(file);
-            }}
-          />
-        </label>
+        <FileButton label={t("workproof.statement-load")} onFile={(file) => void loadStatement(file)} />
       )}
       <p>{t("workproof.privacy")}</p>
       {pin && (
@@ -227,18 +240,7 @@ function LocalReview({ transfer }: Props) {
       <summary>{t(transfer ? "workproof.compare" : "workproof.review")}</summary>
       <div className={styles.body}>
         <p>{t(transfer ? "workproof.local" : "workproof.preflight")}</p>
-        <label>
-          {t("workproof.choose")}
-          <input
-            type="file"
-            accept=".json,application/json"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void read(file);
-            }}
-          />
-        </label>
+        <FileButton label={t("workproof.choose")} onFile={(file) => void read(file)} />
         <textarea
           rows={3}
           autoComplete="off"

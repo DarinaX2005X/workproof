@@ -68,7 +68,7 @@ const jsonFile = (value: unknown) => {
 /** Lets the answers already on their way arrive. */
 const settle = () => act(async () => void (await Promise.resolve()));
 const load = async (label: RegExp, value: unknown) => {
-  fireEvent.change(screen.getByLabelText(label), { target: { files: [jsonFile(value)] } });
+  fireEvent.change(screen.getByLabelText(label, { selector: "input" }), { target: { files: [jsonFile(value)] } });
   await settle();
 };
 const press = async (name: RegExp) => {
@@ -116,6 +116,19 @@ describe("Reviewing a request in History", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0].input).toMatchObject(binding);
     expect(screen.getByRole("button", { name: /Continue to Send/ })).toBeEnabled();
+  });
+
+  it("opens the file picker from a button and loads the request it returns", async () => {
+    registry(observed);
+    render(<WorkproofReview />, { contextOverrides: contextOf() });
+    const opened = jest.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Choose a Workproof JSON file" }));
+    expect(opened).toHaveBeenCalledTimes(1);
+    opened.mockRestore();
+    await load(/Choose a Workproof JSON file/, request);
+    expect(screen.getByText("Search UI · 0.18 TAZ")).toBeInTheDocument();
+    await load(/Choose a Workproof JSON file/, "x".repeat(9000));
+    expect(screen.getByRole("alert")).toHaveTextContent(/Expected a valid testnet Workproof file/);
   });
 
   it("refuses a wallet file for another name, a request used as one, and a malformed one", async () => {

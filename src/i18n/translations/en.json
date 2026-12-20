@@ -35,7 +35,7 @@
     "from-file": "Destination from the freelancer's wallet file",
     "old-check": "This check is more than two minutes old. Check the destination again.",
     "try-again": "Check again",
-    "statement-load": "Load the freelancer's wallet file, if you have one",
+    "statement-load": "Load the freelancer's wallet file",
     "statement-invalid": "This is not a testnet name file saved by a freelancer's wallet.",
     "statement-other": "This file is for {name}.zcash, but the request pays {expected}.zcash.",
     "wait-wallet": "Waiting for your wallet to reach block {height}.",

@@ -14,10 +14,11 @@
   justify-items: start;
   max-width: 64ch;
   gap: var(--space-8);
+  /* An address is one long word, and all of it has to be readable. */
+  overflow-wrap: anywhere;
 }
 .body p { margin: 0; color: var(--fg-muted); }
 .body label, .body input, .body code { max-width: 100%; }
-.body input[type="file"] { display: block; padding-top: var(--space-4); }
 .body textarea {
   width: 100%;
   box-sizing: border-box;
