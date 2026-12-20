@@ -123,7 +123,7 @@ The first command uses Bash syntax. The browser journey signs up, hires, deliver
 ## 7. Project limitations
 
 - **Testnet only.** Workproof payment requests refuse mainnet. There is no escrow, no payment guarantee and no dispute process. Nothing here has had an independent security audit.
-- **A confirmation is the client's word.** It proves who signed and that nothing was changed. It does not prove payment, quality or a real identity. One person can run two accounts.
+- **A confirmation is the client's word.** It proves who signed and that nothing was changed. It does not prove payment, quality or a real identity. One person can run two accounts, and letters from another alphabet can imitate a name.
 - **The first visit trusts the marketplace** to say which key belongs to which client. Comparing a short client code directly with the client removes that trust.
 - **A withdrawal can stay hidden for up to 30 days** from someone who only has an old file. Asking the marketplace shows it at once.
 - **The server operator can read** jobs and messages. Signing keys reach the server only in encrypted form. A forgotten signing passphrase cannot be reset.

@@ -502,6 +502,7 @@ dialog .jb-form fieldset{display:grid;max-height:330px;overflow-y:auto}
   .person .stand.is-drawn.is-above+.person-text h1.is-longest{padding-top:216px}
   .person-role{position:relative;margin-top:12px;max-width:calc(100% - 180px);min-height:64px;font-size:20px}
   .person-name,.person-bio,.person .skills,.skills-rest{position:relative}
+  .person-name{max-width:calc(100% - 190px);overflow-wrap:anywhere}
   .person-bio{--lines:5;font-size:17px;margin:10px calc(-1*var(--side)) 0;padding:12px var(--side) 10px;background:var(--hue)}
   .person-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:14px 0 18px;gap:8px 10px}.person-actions .plain{justify-self:start}.person-actions p{text-align:right}
   .person-work{padding:20px 0 24px}.clients{grid-template-columns:minmax(0,1fr);gap:14px}
