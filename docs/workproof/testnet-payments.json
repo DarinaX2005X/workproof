@@ -1,0 +1,26 @@
+{
+  "network": "Zcash public testnet",
+  "payments": [
+    {
+      "label": "Winter campaign",
+      "txid": "74e0d96d7d84d4d38fffaab842977bb0c848bcf35a5fe0bf557987269b283e33",
+      "height": 4764437
+    },
+    {
+      "label": "Night route map",
+      "txid": "ade16098cdf0641794cd755d15b720367c0b902043638fad6cf5e4f25e5d9b51",
+      "height": 4764450
+    },
+    {
+      "label": "Payment to a name",
+      "txid": "96a0e2fbe57da0f8f952cd9e57d97f173a9d9648d7f17ac35d10e71189007852",
+      "height": 4764486
+    }
+  ],
+  "walletObservations": {
+    "note": "What the two disposable wallets showed. None of it can be read from the public chain.",
+    "Winter campaign": "0.20 TAZ received on a shielded pool, memo matched the accepted terms",
+    "Night route map": "0.12 TAZ received on a shielded pool, memo matched the accepted terms",
+    "Payment to a name": "0.01 TAZ received on a shielded pool, memo matched the accepted terms"
+  }
+}
