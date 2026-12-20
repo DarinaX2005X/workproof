@@ -224,10 +224,12 @@ function LockedSend({ draft, state, cancel, onOver, onSending, sendTransaction }
     currentFee.current = ready ? fee : undefined;
   }, [ready, fee]);
 
-  // The confirmation speaks for itself while it is open.
+  // The confirmation speaks for itself while it is open. A payment that went out
+  // lowers the balance and ends the request, and neither is a problem to solve.
   const notice = open ? undefined : (state.pause ?? waiting);
-  const problem =
-    flow.batchError || (error ? t(error, { name }) : flow.priced && !enough ? t("sendscreen.over-spendable") : "");
+  const problem = open
+    ? ""
+    : flow.batchError || (error ? t(error, { name }) : flow.priced && !enough ? t("sendscreen.over-spendable") : "");
 
   // Back from the confirmation. A payment that went out ends in History, and a
   // closed request says why. Anything else is checked and priced again.
@@ -272,7 +274,7 @@ function LockedSend({ draft, state, cancel, onOver, onSending, sendTransaction }
         <p>{t("workproof.locked")}</p>
         <p>{t("workproof.privacy")}</p>
         <div role="status">{notice ? t(notice.key, notice.params) : problem}</div>
-        {!!flow.batchError && !notice && (
+        {!!flow.batchError && !notice && !open && (
           <Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
             {t("workproof.try-again")}
           </Button>

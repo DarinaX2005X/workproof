@@ -160,6 +160,21 @@ describe("A reviewed Workproof payment", () => {
     expect(asked.every((input) => input.name === "ari" && input.priorAddress === address)).toBe(true);
   });
 
+  it("reports no problem behind the confirmation once the payment is out and the balance fell", async () => {
+    const { change } = await open();
+    await confirm();
+    native.get_spendable_balance_with_address.mockResolvedValue(JSON.stringify({ spendable_balance: 1000 }));
+    await change({ totalBalance: Object.assign(new TotalBalanceClass(), { totalSpendableBalance: 0.00001 }) });
+    await pass(1500);
+    await change({ totalBalance: baseContext.totalBalance });
+    await pass(1500);
+    expect(screen.queryByRole("button", { name: /Check again/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/already handed to the network/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Exceeds/i)).not.toBeInTheDocument();
+    await press(/View in History/);
+    expect(mockNavigate).toHaveBeenCalledWith("/history");
+  });
+
   it("stays open when a block arrives, and waits for the wallet to read it", async () => {
     const { change } = await open();
     fireEvent.click(screen.getByRole("checkbox"));
