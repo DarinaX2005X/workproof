@@ -1,4 +1,6 @@
-# Independent review
+# Independent review with separate files
+
+Most people need only [the one-file check](../../README.md#see-it-in-a-minute) at `/proof/check/`. This reader takes the presentation, the client keys and the status list as separate files.
 
 Use the local Workproof server and open `/proof/reader/` on localhost in a recent browser with Ed25519 Web Crypto, Web Locks and local storage enabled. The page loads its own scripts, styles and fonts from that origin. Once loaded, verification works offline. The reader has no login, API calls, resolver lookups or uploads. It does not install an offline cache. Trust the machine, browser, clock and local server before entering any data.
 
@@ -22,6 +24,6 @@ For actual files, obtain the issuer keys through an independent trusted channel.
 
 - File review persists issuer and status list identifiers, revision history, terminal slots and used challenges in browser storage on this origin. It does not save the presentation, issuer key files or private keys. Other code on the same origin can access that history. Use a dedicated local browser profile if the metadata is sensitive.
 - The reader relies on the latest status it has seen. It cannot discover newer unseen revocations. Reloading, switching source, clearing files or replacing a request ends the outstanding challenge. Clearing browser storage also loses prior status and replay protection.
-- A signed statement reports client acceptance and payment. The reader cannot establish shielded settlement, work quality, legal identity, ownership of an uploaded file or current control of a historical name. It has no contact or payment action.
+- A signed statement reports that the client accepted the work, and sometimes that they paid. Both are the client’s word. The reader cannot establish shielded settlement, work quality, legal identity, ownership of an uploaded file or current control of a historical name. It has no contact or payment action.
 
 Run `node --test exchange.test.mjs` for the generated example checks.

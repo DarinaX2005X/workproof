@@ -339,7 +339,7 @@
     if (stage === 'ended' && !now) return '';
     const who = e(partner), hidden = `<input type="hidden" name="name" value="${e(next)}">`;
     const current = now ? `<p>${client ? who + ' is paid' : 'You are paid'} at <b>${e(now)}</b>. Nobody has checked who owns this name.</p>` :
-      `<p>${client ? who + ' has not given a payment name yet.' : 'You have not given a payment name yet, so the client cannot prepare a payment in Zingo.'}</p>`;
+      next ? '' : `<p>${client ? who + ' has not given a payment name yet.' : 'You have not given a payment name yet, so the client cannot prepare a payment in Zingo.'}</p>`;
     let action = '';
     if (next && client) action = `<p><b>${who} asks to be paid at ${e(next)}${now ? ' instead' : ''}.</b> If you are not sure it is really them, ask in a way you already trust before you agree.</p>
       <div class="jb-bar">${form('agreeName', hidden + submit('Agree to ' + e(next)))}${form('declineName', hidden + submit('Decline','secondary'))}</div>`;

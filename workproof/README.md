@@ -9,20 +9,65 @@ This private development tree extends [Zingo PC](https://github.com/zingolabs/zi
 * A portfolio project is an editable exhibit. A client confirmation is a separate claim. An uploaded image or video cannot inherit a verified status.
 * The marketplace handles discovery and private agreements. Wallet secrets never belong to the marketplace.
 * Zingo keeps the payment proposal, confirmation and local receipt inside the wallet. A matching memo cannot establish who wrote it. Treat ZNS as a destination check and require independent authority for client claims.
-* The reader must support selective, account-free verification. A copied file cannot prove fresh holder control. A client can attest to payment, but the reader cannot establish shielded settlement from the claim.
+* The reader must support selective, account-free verification. A copied file cannot prove fresh holder control. A confirmation made in the marketplace covers the work only. The file tools can add a statement about a testnet payment, which is still only the client’s word.
 * No escrow or payment guarantee. Experimental settlement is restricted to testnet. No live funds are required to run the local work.
 
 New work began on December 20, 2026 during Build Weekend. AI-assisted implementation, design and tests are being reviewed incrementally. This development preview is unaudited and has no endorsement from Zingo Labs.
 
 
-## Two-person walkthrough
+## See it in a minute
 
-1. Start the server from the repository root with `node workproof/server/main.mjs`. The default is `http://127.0.0.1:4271/`. Use separate browser profiles or a private window for independent cookies. Sign in with two disposable accounts. Usernames are private login identifiers. Public names are chosen in the profile editor.
-2. As a freelancer, create a professional profile, set listing visibility and add a project. An image, description or video can stand alone under a title. A cover is optional. Uploaded project images are capped at 10 MiB and video at 50 MiB. The client can only open a listed project on a listed profile. Try toggling visibility. A portfolio item is an editable exhibit and carries no automatic endorsement.
-3. As the client, post a job with a skill, scope, positive budget in ZEC and due date. View the listing from the other session and search by words in the brief. Save it locally, filter and submit an offer. An application freezes a copy of the professional profile for that client. If hired, the freelancer’s current payment name enters the private room even if hidden in search.
-4. Review offers as the client. Hiring closes the listing and creates one room for the two participants. Edit the proposed fee and milestones. The new proposer assents to that version and the other participant must agree. Submit a text delivery, request a change, submit again and accept the correct version. Milestones share a single review decision. Refresh rechecks the server and preserves unfinished inputs. A visible room checks for updates while open.
-5. The accepted room exposes two **private unsigned files**. The client can save a payment request for a supported testnet name. Either party can save the accepted terms. Protect both files since they contain the amount, title and private locator. A Zingo payment remains a separate operation. The freelancer’s private contract history distinguishes a delivered job from evidence of payment.
-6. To create independently checkable client statements use the [file workspace](proof/studio/README.md) or [offline CLI](proof/records-guide.md). A buyer obtains a trust pin independently of the applicant and issues a fresh request. The holder signs a selection. The [local reader](proof/reader/README.md) checks claims, current status and the response. A client can lie about a real-world action. A valid signature establishes the source of a statement and its integrity.
+```sh
+node workproof/demo.mjs
+```
+
+This needs Node 22.13 or newer and no installation. It prepares six fictional people with jobs, rooms and real signed confirmations in a new temporary directory, then prints the address to open, normally `http://127.0.0.1:4280/`. Choose a demo account on the first page. Every form that asks for a passphrase shows the demo one. Ctrl+C stops the demo and removes its data. `--port` and `--data` choose another port or an empty directory of your own.
+
+A few places to start
+
+- **Juniper Row** has a job with three applicants. Open it under Post a job and compare their confirmed work. One has repeat work for one client, one has a confirmation that the client withdrew, and one has none yet. The same account also has a finished job with Mika Sol that is waiting to be confirmed.
+- **Noa Kestrel** has a new confirmation to read and accept.
+- **Mika Sol** can share three confirmations outside Workproof in one file.
+- `/proof/check/` needs no account. It offers that file, a copy with one changed line, and a file saved before the client withdrew.
+
+## Your own server
+
+`node workproof/server/main.mjs` starts an empty marketplace on `http://127.0.0.1:4271/` and keeps its data in `workproof/.data`. Use `--port` or `WORKPROOF_PORT` for another port and `--data` or `WORKPROOF_DATA` for another directory. Two people on one computer need separate browser profiles or a private window.
+
+1. **Profile.** The username is private. The public name is chosen in the profile and becomes fixed with the first job or application, because jobs and confirmations carry it. Use a separate account for a separate name.
+2. **Job.** The client posts a job and compares applicants. A job can be closed and an application withdrawn while the job is open. Hiring opens a private room for the two of them.
+3. **Room.** Either side proposes terms and the other agrees. The freelancer delivers, the client accepts or asks for changes, and either side can end the contract before that. The room updates by itself and keeps text you have not sent.
+4. **Payment name.** The freelancer can add or change the name they are paid at. It is used only after the client agrees. Nobody checks who owns a name, and the pages say so.
+5. **Confirmation.** After accepting, the client writes a short public description, reads the exact words and signs them in the browser. The fee, the job title, messages and payment data stay out. The freelancer accepts it and decides whether to show it.
+6. **Showing it.** Shown confirmations appear on the profile and to clients the freelancer applies to, apart from the portfolio. Each viewer's browser checks the signatures. Two jobs from one client read as repeat work for one client.
+7. **Outside Workproof.** The freelancer picks confirmations and saves one file. A reader can send a request first, and the file that answers it can only come from the person who holds the confirmations.
+8. **Withdrawal.** The client can withdraw a confirmation, and sign a corrected one. Profiles and comparisons show it at once.
+
+The accepted room also lets both sides save private files for Zingo. Payment and confirmation are separate, and neither proves the other.
+
+## What a confirmation proves
+
+The signature shows that the holder of a client key approved these words for this freelancer's key. It does not show who the client is, how good the work was, or that anyone paid. A client and a freelancer can be the same person with two accounts.
+
+| Question | Who answers it |
+|---|---|
+| Were the words changed after signing? | The reader's browser |
+| Is it really this client? | The reader, by asking the client for their client code and typing it in. Workproof can only say that an account signs with this key |
+| Did the client take it back? | The newest signed list, at most 30 days old. Someone with nothing but an old file can miss a withdrawal for that long. Asking Workproof finds it at once |
+| Is the freelancer the one sending the file? | A request that works once, for 15 minutes |
+
+Signing keys are created in the browser. The server receives them only encrypted with the person's passphrase, which it never sees. That encrypted copy is what makes a second job or another device work, and it can be downloaded as a backup. **A forgotten passphrase cannot be reset.** The client can then no longer confirm, renew or withdraw. A dishonest server could serve altered page code and capture a passphrase, so the server has to be trusted to that extent.
+
+The [separate-file reader](proof/reader/README.md), the [file workspace](proof/studio/README.md) and the [command line tool](proof/records-guide.md) remain for people who want to keep keys away from any server. The [format and its rules](proof/README.md) are the same.
+
+## Tests
+
+```sh
+node --test $(git ls-files 'workproof/*.test.mjs')
+node workproof/test/journey.mjs
+```
+
+The second command walks the whole journey in a browser with several accounts and a visitor without one. It needs Playwright, installed with `npm install --global playwright`, and uses an installed Chrome or Edge if Playwright has no browser of its own. Both commands use temporary data only.
 
 ## Native contribution
 
@@ -34,7 +79,7 @@ The desktop source changes live in [History](../src/components/history/History.t
 
 ## Current data boundaries
 
-The local prototype uses Node's SQLite implementation and a filesystem directory under `workproof/.data`, ignored by Git. Signing keys are separate from wallet keys. The client workspace and CLI save encrypted local vaults. Use the appropriate tool for each private format. Passwords use salted scrypt and sessions use opaque cookies. There is no account recovery. The local server administrator can read project text, payment names, files and messages. They are access-controlled at the application layer, without end-to-end encryption or database encryption. An account can see its own uploads and the listed work of others. Unattached uploads are private and stale ones can be cleared on a later upload. Upload type and size checks are not malware scanning or comprehensive media sanitization. Original files can contain metadata.
+The local prototype uses Node's SQLite implementation and a filesystem directory under `workproof/.data`, ignored by Git. Signing keys are separate from wallet keys. The client workspace and CLI save encrypted local vaults. Passwords use salted scrypt and sessions use opaque cookies. There is no account recovery. The local server administrator can read project text, payment names, files and messages. They are access-controlled at the application layer, without end-to-end encryption or database encryption. An account can see its own uploads and the listed work of others. Unattached uploads are private and stale ones can be cleared on a later upload. Location, camera and author details are removed from uploaded images on the server. Videos keep theirs. Upload checks are not malware scanning.
 
 This service assumes a trusted local machine, loopback-only access and disposable test data. Do not expose it to the public internet. A production release needs further infrastructure, security review, content moderation, backups, independently authenticated key enrollment, and further platform-specific wallet tests. No publishing or remote service is needed for this walkthrough.
 
