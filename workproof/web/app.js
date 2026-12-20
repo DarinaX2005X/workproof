@@ -94,7 +94,7 @@
     if(to==='/proof/reader/'){location.assign(to);return;}
     close();
     clearTimeout(timer);$('#feedback').textContent='';
-    if(location.pathname!==to) history.pushState({},'',to);
+    if(location.pathname+location.hash!==to) history.pushState({},'',to);
     window.scrollTo(0,0);
     return render();
   }
@@ -116,6 +116,11 @@
       else html=section==='portfolio'&&id?Gallery.detail(id):await Gallery.view();
       if(ref===revision){
         mount(html);
+        if(location.hash==='#my-postings' && section==='post'){
+          const list=document.getElementById('my-postings');
+          list?.focus({preventScroll:true});
+          list?.scrollIntoView({block:'start'});
+        }
         document.title=($('#work h1')?.textContent||'My profile')+' · Workproof';
       }
     }catch(error){

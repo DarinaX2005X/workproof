@@ -81,7 +81,7 @@
     UI.modal(id ? "Edit project" : "Add a project",`<form class="pe-form">
       <label class="pe-title">Project title<input name="projectTitle" required maxlength="100" placeholder="Name your project" value="${esc(project.title || "")}"></label>
       <label>Description <span>(optional)</span>
-      <textarea name="description" rows="4" maxlength="4000" placeholder="What did you make? What was your part in it?">${esc(project.description || "")}</textarea></label>
+      <textarea name="description" rows="4" maxlength="4000" placeholder="Describe your contribution">${esc(project.description || "")}</textarea></label>
       <div class="pe-media">${slot("image")}${slot("video")}</div>
       <label class="pe-show"><input type="checkbox" name="visible"${project.visible?" checked":""}>Show this project on my profile</label>
       <p aria-live="polite" data-visibility></p>
@@ -264,7 +264,33 @@
       else UI.render();
       UI.toast("Project saved");
     };
-    fields.projectTitle.focus({preventScroll:true});
+    // Keep the text field above a mobile keyboard without zooming the page.
+    const viewport=window.visualViewport;
+    function fitEditor(){
+      if(!dialog.open || !form.isConnected || !viewport)return;
+      dialog.style.setProperty('--available-height', Math.floor(viewport.height)+'px');
+      dialog.style.setProperty('--visible-top', Math.floor(viewport.offsetTop)+'px');
+      requestAnimationFrame(()=>{
+        const control=document.activeElement;
+        if(!form.contains(control) || !control.matches('input,textarea,select'))return;
+        const field=control.getBoundingClientRect();
+        const box=dialog.getBoundingClientRect();
+        const bottom=Math.min(box.bottom,form.querySelector('footer').getBoundingClientRect().top)-10;
+        if(field.bottom>bottom)dialog.scrollTop+=field.bottom-bottom;
+        else if(field.top<box.top+10)dialog.scrollTop+=field.top-box.top-10;
+      });
+    }
+    viewport?.addEventListener('resize',fitEditor);
+    viewport?.addEventListener('scroll',fitEditor);
+    form.addEventListener('focusin',fitEditor);
+    dialog.addEventListener('close',()=>{
+      viewport?.removeEventListener('resize',fitEditor);
+      viewport?.removeEventListener('scroll',fitEditor);
+      dialog.style.removeProperty('--available-height');
+      dialog.style.removeProperty('--visible-top');
+    },{once:true});
+    if(!matchMedia('(pointer:coarse)').matches)fields.projectTitle.focus({preventScroll:true});
+    fitEditor();
   }
   window.ProjectEditor = {open};
 })();

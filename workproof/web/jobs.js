@@ -36,11 +36,11 @@
 
   // The posting editor retains its compact list of the client's own jobs.
   function row(job) {
-    return `<button type="button" class="jb-row" data-jb-go="${e(path(job.id))}">
+    return `<div class="posting-actions"><button type="button" class="jb-row" data-jb-go="${e(path(job.id))}">
       <span><strong>${e(job.title)}</strong><small>${e(job.skill)} · Posted by you</small></span>
       <span>${e(job.amount)} ZEC<small>Due ${e(when(job.due))}</small></span>
       <span class="jb-status">${e(status(job))}</span>${UI.icon('chevron')}
-    </button>`;
+    </button><button class="plain" data-read-brief="${e(job.id)}" type="button" aria-label="View brief for ${e(job.title)}">View brief</button></div>`;
   }
 
   const groups = {open:'Open jobs', saved:'Saved', applied:'My applications', mine:'My postings'};
@@ -262,6 +262,15 @@
 
   document.addEventListener('click', event => {
     if (event.target.closest('[data-hi-postings]')) document.getElementById('my-postings').focus();
+    const brief=event.target.closest('[data-read-brief]');
+    if (brief) {
+      const id=brief.dataset.readBrief;
+      brief.disabled=true;
+      UI.api('/api'+path(id)).then(({job})=>{
+        if (brief.isConnected && job.owner===UI.user.id) UI.modal(job.title,
+          '<div class="jb-page posted-brief">'+terms(job)+copy(job.brief)+link(path(id),'View project','primary')+'</div>');
+      }).catch(error=>UI.toast(error.message)).finally(()=>{brief.disabled=false;});
+    }
     const open = event.target.closest('[data-hire-open]');
     if (open) open.closest('.hire-candidate').querySelector('.hire-decision').showModal();
     const cancel = event.target.closest('[data-hire-close]');
@@ -293,8 +302,7 @@
     if (job.owner === UI.user.id) {
       return `<section class="jb-stack hire-review">
         <h2>Applications (${items.length})</h2>
-        ${items.length ? `<p class="jb-hint">${UI.icon('lock')} Only you can compare these proposals. Hiring closes this posting.</p>
-          <div class="hire-compare">${items.map(a => applicant(a, job, job.stage === 'open')).join('')}</div>` :
+        ${items.length ? `<div class="hire-compare">${items.map(a => applicant(a, job, job.stage === 'open')).join('')}</div>` :
           hint('Your job is open. Refresh to check for proposals. Only you can compare applicants.')}
       </section>`;
     }
@@ -427,10 +435,10 @@
       <p class="jb-credit">${e(job.skill)} · ${e(job.client)}</p></div>`;
     const brief = `<section class="jb-stack hire-brief">
       ${heading}${terms(job)}
-      ${owner ? '<details><summary>Published brief</summary>'+copy(job.brief)+'</details>' : copy(job.brief)}
+      ${owner ? '' : copy(job.brief)}
     </section>`;
     return `<div class="jb-page jb-stack" data-jb-id="${e(job.id)}" data-jb-revision="${e(room?.revision)}" data-count="${applicationsCount(data)}">
-      <div class="jb-bar">${link(owner ? '/post' : '/jobs', UI.icon('back') +
+      <div class="jb-bar">${link(owner ? '/post#my-postings' : '/jobs', UI.icon('back') +
         (owner ? ' My postings' : ' Find work'))}${refresh}</div>
       ${room ? heading + workroom(data) :
         `<div class="${owner ? 'hire-client' : 'jb-columns hire-pitch'}">${brief}${applications(data)}</div>`}

@@ -160,3 +160,15 @@ body .id-faces button:focus-visible {outline-offset:6px}
 /* Maintain text contrast on the darker selected and hovered rows. */
 body :is(.reference.picked,.jb-brief-row[aria-pressed=true],.id-studio label.id-work:has(:checked)) {--muted:#5b4a43}
 body .pe-slot [data-add]:hover .ico {color:#763617}
+
+body .pe-form :is(textarea,input[name=projectTitle]){box-sizing:border-box;font:450 16px/1.4 var(--sans);padding:10px 12px;min-width:0;max-width:100%}
+body .pe-form textarea{height:6.1em;min-height:5em;white-space:pre-wrap;overflow-wrap:anywhere}
+.pe-form :is(input,textarea,select){scroll-margin-block:12px}
+@media(max-width:600px),(max-height:540px){
+ body dialog:has(.pe-form){max-height:calc(var(--available-height,100dvh) - 24px);top:calc(var(--visible-top,0px) + var(--available-height,100dvh)/2);bottom:auto;transform:translateY(-50%);margin-block:0;animation:none}
+ body .pe-form input[name=projectTitle]{font-size:16px}
+ body .pe-form textarea{resize:none}
+ body .pe-form .pe-show{min-height:44px}
+ body .pe-form footer{padding-bottom:max(14px,env(safe-area-inset-bottom))}
+}
+@media(max-height:540px){body .pe-form footer{position:static}}

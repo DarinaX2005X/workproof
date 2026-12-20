@@ -79,3 +79,16 @@
  .hire-candidate{padding:21px 25px;gap:11px}
  .hire-client .hire-brief h1{font-size:clamp(36px,3.6vw,49px)}
 }
+
+.hire-review{margin-top:22px}
+.posting-actions{display:grid;grid-template-columns:1fr auto;align-items:center;gap:20px;border-bottom:1px solid var(--line)}
+.posting-actions .jb-row{border-bottom:0;min-width:0}
+.posting-actions .plain{padding:8px 12px}
+.posted-brief.jb-page{margin:18px 0 0;display:grid;gap:20px}
+.posted-brief button{justify-self:start}
+@media(max-width:650px){
+ .posting-actions{gap:0}
+ .posting-actions>.plain{font-size:14px}
+ .hire-client .hire-brief{gap:15px}
+ .hire-client .hire-review{margin-top:24px}
+}
