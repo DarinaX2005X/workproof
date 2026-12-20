@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://workproof-zec.vercel.app/"><strong>Open the live demo</strong></a> ·
+  <a href="#8-demo">Watch the film</a> ·
   <a href="https://workproof-zec.vercel.app/proof/check/">Check a work history</a> ·
   <a href="docs/workproof/check-payments.md">Check the testnet payments</a> ·
   <a href="#4-installation">Run locally</a>
@@ -168,6 +169,9 @@ The first command uses Bash syntax. The browser journey signs up, hires, deliver
 ## 8. Demo
 
 **Application:** [workproof-zec.vercel.app](https://workproof-zec.vercel.app/)
-<!-- video -->
+
+https://github.com/user-attachments/assets/477415fb-5c8f-43ea-b894-cea4d64deade
+
+The payment in the film is a real one on Zcash testnet. The people are fictional, and the changed name was rehearsed with a simulated registry.
 
 [License](LICENSE) · [Zingo PC documentation](docs/ZINGO-PC.md) · [Workproof developer notes](workproof/README.md)
