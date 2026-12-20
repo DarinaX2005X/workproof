@@ -1,3 +1,37 @@
+# Workproof
+
+**Find freelance work under a pseudonym and take client-confirmed experience to your next job.**
+
+Records & Verification · Zingo × Zcash Names · Private development preview
+
+A freelancer can show two commissions from one client without exposing an invoice. Clients can compare applications, agree on terms, review revisions and export an accepted job for a separate Zingo testnet review. A client statement and a wallet receipt answer different questions.
+
+## Try locally
+
+Use Node.js 22.23 or later in the Node 22 line. From the checkout root run
+
+```sh
+node workproof/server/main.mjs
+```
+
+- [Open the marketplace](http://127.0.0.1:4271/). The server binds only to IPv4 loopback. A clean checkout has no users or projects. Create a local test account and choose a pseudonym. Portfolio projects default to private.
+- [Check a signed example](http://127.0.0.1:4271/proof/reader/). No account or wallet required. Select **Try an example** and **Sign and check selection**. The browser generates new application keys and verifies actual signatures on fictional data. Compare two commissions with two milestones under one commission. Try withdrawing a record or removing the independently supplied key.
+- [Use your own test records](workproof/proof/records-guide.md). The offline CLI supports separate issuer and holder keys, selected presentations and signed status updates. The [reader instructions](workproof/proof/reader/README.md) cover requests, imports and trust decisions.
+
+The marketplace and reader use built-in Node and browser APIs. The SQLite experimental warning is expected in Node 22. The Electron wallet has its own dependencies and build steps below. [Workproof implementation and limitations](workproof/README.md) · [Verification rules](workproof/proof/README.md)
+
+## Test
+
+```sh
+node --test workproof/test/*.test.mjs workproof/proof/*.test.mjs workproof/proof/reader/*.test.mjs test/workproof-zns.test.cjs src/components/workproof/reconcile.test.mjs
+```
+
+These checks use local data and fixtures. A native wallet build, network payment and independent security audit are separate milestones. Workproof does not offer escrow or guarantee payment. Do not enter real wallet secrets or use real funds.
+
+## Zingo PC upstream
+
+This repository preserves the history and licensing of [Zingo PC](https://github.com/zingolabs/zingo-pc/tree/c784cc43b8802e73ebe2c9649fcc1a2a379fc0f6). Workproof development began on December 20, 2026 and used AI assistance for design, code and tests. The following original documentation and download links describe upstream Zingo PC. Released upstream binaries do not include Workproof.
+
 ## Zingo PC
 
 Zingo PC is a shielded Zcash light-client wallet for desktop (Windows, macOS, Linux), built with Electron and powered by the [Zingolib](https://github.com/zingolabs/zingolib) Rust SDK.
