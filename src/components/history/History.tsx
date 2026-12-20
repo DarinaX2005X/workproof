@@ -8,6 +8,7 @@ import { useFreshTxids } from "../sideBar/freshRows";
 import TransferRow, { TransferTableHead, type TransferItem } from "./components/TransferRow";
 import SwapDrawer from "./components/SwapDrawer";
 import TransferDrawer from "./components/TransferDrawer";
+import WorkproofReview from "../workproof/LocalReview";
 import { matchesAllWords } from "../../utils/textSearch";
 import { formatMonth } from "../../utils/dates";
 import { swapRecordSearchText, valueTransferSearchText } from "./historySearchText";
@@ -210,6 +211,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
 
   return (
     <Screen title={t("history.title")}>
+      <WorkproofReview />
       {!!fetchError?.error && <AlertBanner tone="danger">{`${fetchError.command}: ${fetchError.error}`}</AlertBanner>}
       <div className={styles.toolbar}>
         <SearchField

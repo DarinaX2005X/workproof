@@ -29,6 +29,7 @@ import { splitReplyTo, transferState, transferStateKey, transferTitleKey } from 
 import { amountSign, itemAmount, KIND_ICON, POOL_FG, POOL_KEY, shorten, type TransferItem } from "./TransferRow";
 import styles from "../History.module.css";
 import { useDiscreet } from "../../common/useDiscreet";
+import WorkproofReview from "../../workproof/LocalReview";
 
 /** Confirmations before zingolib spends what a transfer brought in. */
 const MIN_CONFIRMATIONS = 3;
@@ -411,6 +412,8 @@ const TransferDrawer: React.FC<TransferDrawerProps> = ({ item, index, length, mo
           </div>
         </div>
       )}
+
+      <WorkproofReview key={item.key} transfer={vt} />
 
       {saveContactOpen && !!vt.address && (
         <SaveContact
