@@ -47,7 +47,7 @@ test('three private roles exchange only the selected public data as UTF-8 JSON',
   assert.equal(result.control,true);
   assert.deepEqual(result.repeats,[{issuer:x.pin.issuer,label:x.pin.label,engagements:2}]);
   assert.equal(result.findings[0].asOf,now-1000);
-  assert.equal(result.findings[0].record.statement,'Work accepted and paid in ZEC');
+  assert.equal(result.findings[0].record.statement,'Work accepted');
   const serialized = JSON.stringify(packet);
   assert.doesNotMatch(serialized,/privateKey|spend|viewingKey|invoice|amount|address|txid|memo|Unannounced|statuses|pins|paymentObserved/);
   assert.ok(!serialized.includes(other.payload.slot));
@@ -186,18 +186,42 @@ test('coverage, signature, status age and claim time are independent',async () =
   for (const [status,expected] of [
     [changed,'unknown-status'],
     [await x.snapshot([]),'unknown-status'],
-    [await x.snapshot([first],{issuedAt:now+1}),'unknown-status'],
+    [await x.snapshot([first],{issuedAt:now+3*60_000}),'unknown-status'],
     [await x.snapshot([first],{issuedAt:now-3*DAY}),'unknown-status'],
-    [await x.snapshot([first],{nextUpdate:now}),'stale'],
-    [await x.snapshot([first],{issuedAt:now-DAY,nextUpdate:now+DAY}),'stale']
+    [await x.snapshot([first],{issuedAt:now+60_000}),'active'],
+    [await x.snapshot([first],{nextUpdate:now}),'active']
   ]) {
     const result = await x.review({statuses:[status]});
     assert.equal(result.findings[0].status,expected);
     assert.equal(result.findings[1].status,'unknown-status');
   }
-  const records = [await x.issue({issuedAt:now+1}),await x.issue({expiresAt:now})];
+  const records = [await x.issue({issuedAt:now+3*60_000}),await x.issue({expiresAt:now})];
   const result = await x.review({},await present(records));
   assert.deepEqual(result.findings.map(f=>f.status),['future','expired']);
+});
+
+test('a confirmation stands after a day with the date it was last checked, until a newer list withdraws it',async () => {
+  const x = await fixture();
+  const later = now + 40 * DAY;
+  const month = await x.review({now:later,request:null});
+  assert.equal(month.valid,2);
+  assert.ok(month.findings.every(f => f.status === 'active' && f.asOf === x.options.statuses[0].payload.issuedAt));
+  const entries = transfer(x.options.statuses[0].payload.entries);
+  entries[0].status = 'revoked';
+  const newer = await x.snapshot([],{entries,revision:2,issuedAt:later - 1000});
+  for (const statuses of [[newer],[x.options.statuses[0],newer],[newer,x.options.statuses[0]]]) {
+    const result = await x.review({now:later,request:null,statuses});
+    assert.deepEqual(result.findings.map(f => f.status),['revoked','active']);
+  }
+});
+
+test('each statement verifies, including the first wording, and nothing else does',async () => {
+  const x = await fixture();
+  const records = await Promise.all(['Work accepted','Work accepted and paid in TAZ on the Zcash testnet','Work accepted and paid in ZEC']
+    .map(statement => x.issue({statement})));
+  const result = await x.review({statuses:[await x.snapshot(records)]},await present(records));
+  assert.equal(result.valid,3);
+  await assert.rejects(x.issue({statement:'Work accepted and paid in USD'}));
 });
 
 test('signed high-water marks and withdrawals survive offline checks and renewed presentations',async () => {

@@ -2,7 +2,7 @@
 // The file carries the keys its issuers claim to use. Those keys only tell an
 // intact file from an altered one. They never decide who a client is.
 import {
-  PAID_STATEMENT, parseJSON, validatePacket, validatePins, validateRequest, validateStatuses, verifyPresentation
+  WORK_STATEMENT, parseJSON, validatePacket, validatePins, validateRequest, validateStatuses, verifyPresentation
 } from './core.mjs';
 
 const KIND = 'workproof.share.v1';
@@ -67,10 +67,10 @@ export function readShare(bytes) {
 
 // The signature was checked against a key and the name matches that key. Every
 // other status is an unproven claim, whatever client it mentions.
-const authentic = new Set(['active','stale','revoked','superseded','expired','unknown-status','rollback','duplicate','conflict']);
+const authentic = new Set(['active','revoked','superseded','expired','unknown-status','rollback','duplicate','conflict']);
 export const proven = finding => authentic.has(finding.status);
-// Proven, and no withdrawal is known. The last word on that may be old.
-export const stands = finding => ['active','stale'].includes(finding.status);
+// Proven, and the newest known list does not withdraw it. Show its date, asOf.
+export const stands = finding => finding.status === 'active';
 
 // Groups proven records by client and by the freelancer key that client used.
 // Two confirmed jobs in one group are repeat work. Milestones of one job count
@@ -185,11 +185,12 @@ export function explain({clients,findings,control,reason}) {
     'wrong-request':'This file answers a different request, not yours. Send a new one to find out who is sending it.',
     'invalid-response':'The answer to your request does not match this file, so the sender is not confirmed.'
   }[reason]);
-  if (good.some(f => f.status === 'stale')) {
-    lines.push('It is more than a day since the last word on withdrawals. The client may have taken something back since then.');
+  if (good.length) {
+    const oldest = new Date(Math.min(...good.map(f => f.asOf))).toISOString().slice(0,10);
+    lines.push(`Nothing above was withdrawn as of ${oldest}. A newer list can change that.`);
+    lines.push(good.some(f => f.record.statement !== WORK_STATEMENT) ?
+      'A client also says they paid. That is their word. This file cannot show a payment.' :
+      'The client confirms the work only. This file says nothing about payment.');
   }
-  lines.push(good.some(f => f.record.statement === PAID_STATEMENT) ?
-    'A client also says they paid in ZEC. That is their word. This file cannot show a payment.' :
-    'The client confirms the work only. This file says nothing about payment.');
   return {tone,headline,lines,control};
 }

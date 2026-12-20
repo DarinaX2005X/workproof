@@ -185,15 +185,20 @@ const digest = async text => encode(await subtle.digest('SHA-256',encoder.encode
 async function issue(session,opts) {
   const {state,keys} = session;
   const {title,work,period,paid,sameAs,reissue} = opts;
-  const statement = opts.statement ?? PAID_STATEMENT;
+  const statement = paid ? PAID_STATEMENT : WORK_STATEMENT;
   const a = accepted(opts.accepted), h = contact(opts.contact);
-  check(statement === WORK_STATEMENT ? paid === undefined : statement === PAID_STATEMENT && paid === true,
-    'Confirm the work and testnet payment separately before signing.');
+  // Paying is optional to mention. Records signed before that choice existed all
+  // mention it, so only the other sentence enters the retry check.
+  check(opts.confirmed === true && typeof paid === 'boolean','Confirm the work, and decide whether to mention the payment.');
   check(h.issuer === state.issuer && h.publicKey !== keys.status.publicKey,
     'Use the independently confirmed contact for this issuer.');
+  // The same number counts as the fee only when it looks like money, so a fee of
+  // 2 does not forbid "2 posters".
+  const isFee = field => [...field.matchAll(/(\d+(?:[.,]\d+)?)\s*(zec|taz)?/gi)].some(([,number,unit]) =>
+    (unit || /[.,]/.test(number)) && Number(number.replace(',','.')) === Number(a.amountZat) / 1e8);
   check([title,work,period].every(field => typeof field === 'string' && !/WP1:[0-9a-f]{32}/i.test(field) &&
-    field.trim() !== a.amountZat && !(a.amountZat.length >= 6 && field.includes(a.amountZat))),
-    'Keep payment details out of the public description.');
+    field.trim() !== a.amountZat && !(a.amountZat.length >= 6 && field.includes(a.amountZat)) && !isFee(field)),
+    'Leave the fee and the payment reference out of the public words.');
   const prior = sameAs ? state.items.find(x => x.record.payload.issuance === sameAs) : null;
   check(!sameAs || (prior?.status === 'active' && prior.record.payload.holder === h.publicKey),
     'Use an active commission for the same holder.');
@@ -205,7 +210,7 @@ async function issue(session,opts) {
   check(!replaced || (!sameAs && replaced.holder === h.publicKey),'A correction must concern the same holder.');
   const engagement = prior?.record.payload.engagement ?? replaced?.engagement;
   const terms = [a.memo,a.title,a.amountZat,h.publicKey,title,work,period,prior?.record.payload.engagement];
-  if (statement !== PAID_STATEMENT) terms.push(statement);
+  if (!paid) terms.push(statement);
   const intent = await digest(JSON.stringify(terms));
   if (existing && !replaced) {
     check(existing.intent === intent && existing.status === 'active',
@@ -231,8 +236,8 @@ async function publish(session,withdrawal) {
   return [result];
 }
 
-// The status key can also renew the list outside this vault. Catch up with the
-// newest list signed by that key before publishing the next revision.
+// Before signing, compare the vault with the newest published list. Anything else
+// means that one of them is an old copy.
 async function follow({state,keys},status) {
   const s = validateStatuses([status])[0].payload;
   check(s.issuer === state.issuer && s.list === state.list && await verifyStatus(status,keys.status.publicKey),
@@ -269,8 +274,8 @@ function displayItems(session) {
     return structuredClone(session.state.items.map(({record,status}) => ({record,status,asOf:null})));
   }
   const now = Date.now();
-  return structuredClone(session.findings.map(({record,status,asOf,until}) => ({
-    record,asOf,status:status === 'active' && (now < asOf || now >= until) ? 'stale' : status
+  return structuredClone(session.findings.map(({record,status,asOf}) => ({
+    record,asOf,status:status === 'active' && now >= record.payload.expiresAt ? 'expired' : status
   })));
 }
 
@@ -292,11 +297,7 @@ function trustedLists(session,pins,statuses) {
 }
 async function review(records,history,pins,statuses) {
   const result = await verifyPresentation(await present(records),{pins,statuses,state:history});
-  const findings = result.findings.map(({status,asOf,record:r},i) => {
-    const list = statuses.find(s => s.payload.list === r.list)?.payload;
-    const until = list ? Math.min(r.expiresAt,list.nextUpdate,list.issuedAt+86400000) : 0;
-    return {record:records[i],status,asOf,until};
-  });
+  const findings = result.findings.map(({status,asOf},i) => ({record:records[i],status,asOf}));
   check(encoder.encode(JSON.stringify(result.state)).length <= 512*1024,
     'Status history is too large for this vault.');
   return {findings,history:result.state};
@@ -366,8 +367,6 @@ class Vault {
     active(this,'issuer');
     return exclusive([this],([s]) => follow(s,structuredClone(status)));
   }
-  // Only the status key. It can keep a list current. It cannot confirm work.
-  statusKey() { return {...active(this,'issuer').keys.status}; }
   async revoke(issuance,confirmed) {
     const {state} = active(this,'issuer');
     const item = state.items.find(i => i.record.payload.issuance === issuance);

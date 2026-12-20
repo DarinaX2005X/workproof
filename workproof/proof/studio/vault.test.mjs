@@ -17,7 +17,7 @@ async function pair(issuer='press') {
   const pins = await viaFile(client.pins(),'pins');
   const contact = await viaFile(holder.contact(),'contact');
   const offer = (extra = {}) => ({
-    accepted:acceptance(),contact,paid:true,title:'Reading controls',
+    accepted:acceptance(),contact,confirmed:true,paid:true,title:'Reading controls',
     work:'Web development',period:'December 2026',...extra
   });
   const issue = async extra => viaFile(await client.issue(offer(extra)),'record');
@@ -97,7 +97,8 @@ test('testnet approval requires the wallet shape, explicit consent and a separat
     await assert.rejects(viaFile(accepted,'accepted'));
     await assert.rejects(x.client.issue(x.offer({accepted})));
   }
-  await assert.rejects(x.issue({paid:false}));
+  await assert.rejects(x.issue({confirmed:false}));
+  await assert.rejects(x.issue({paid:undefined}));
   await assert.rejects(x.issue({contact:{...x.contact,issuer:'other'}}));
   await assert.rejects(x.issue({contact:{...x.contact,publicKey:x.pins[0].statusKey}}));
   await assert.rejects(x.issue({title:'Contains 18000000'}));
@@ -178,7 +179,7 @@ test('authentication of later status, including withdrawals, survives refresh an
   await assert.rejects(holder.present({issuances:[issuance],request:createRequest('Buyer'),audience:'Buyer',confirmed:true}));
 });
 
-test('direct core files work, stale status blocks disclosure and a newer authenticated revision restores eligibility',async () => {
+test('direct core files work, an older list still counts with its date and never replaces a newer one',async () => {
   const holder = await createHolder({issuer:'press'});
   const [a,b] = await Promise.all([generateKey(),generateKey()]);
   const issuer = 'press', label = 'Alpine', keyVersion = 1, list = id();
@@ -188,11 +189,12 @@ test('direct core files work, stale status blocks disclosure and a newer authent
     engagement:id(),milestone:id(),title:'Controls',work:'TypeScript',period:'March'},a);
   const snapshot = (revision,issuedAt,nextUpdate) => signStatus({issuer,keyVersion,list,revision,issuedAt,nextUpdate,
     entries:[{slot:record.payload.slot,status:'active'}]},b);
-  const stale = await viaFile(await snapshot(1,now-5000,now-1000),'statuses');
-  await assert.rejects(holder.collect({record,pins,statuses:stale,confirmed:true}),/stale/);
+  const older = await viaFile(await snapshot(1,now-5000,now-1000),'statuses');
+  await holder.collect({record,pins,statuses:older,confirmed:true});
+  assert.deepEqual([holder.records[0].status,holder.records[0].asOf],['active',now-5000]);
   const statuses = [await snapshot(2,now,now+600000)];
   await holder.collect({record,pins,statuses,confirmed:true});
-  assert.equal((await holder.refresh({pins,statuses:stale,confirmed:true}))[0].status,'rollback');
+  assert.equal((await holder.refresh({pins,statuses:older,confirmed:true}))[0].status,'rollback');
   assert.equal((await holder.refresh({pins,statuses,confirmed:true}))[0].status,'active');
 });
 

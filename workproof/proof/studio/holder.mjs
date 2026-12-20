@@ -12,7 +12,7 @@ const password = fresh => `<label>Vault passphrase<input type="password" autocom
   ${fresh ? '<label>Repeat passphrase<input type="password" name="again" autocomplete="new-password" minlength="16" required></label>' : ""}`;
 const pinWarning = "Compare the complete issuer and status keys with the client through a channel you already trust.";
 const saveWarning = "Use a unique passphrase of at least 16 characters. Keep it separate from your vault. There is no recovery.";
-const statuses = {active:"Current",revoked:"Revoked",stale:"Status expired",superseded:"Replaced",
+const statuses = {active:"Current",revoked:"Revoked",superseded:"Replaced",
   "unknown-status":"Status unknown",expired:"Approval expired",rollback:"Older status",duplicate:"Duplicate",conflict:"Conflicting records"};
 function download(name, value) {
   const a = document.createElement("a");
@@ -52,7 +52,7 @@ export function mount(root) {
       <div class="hd-columns">
         <section>
           <h3>Client confirmations</h3>
-          <p>Clients report acceptance and payment. Receipts stay in your wallet.</p>
+          <p>Each one is the client’s own statement. Receipts stay in your wallet.</p>
           ${vault.records.length ? vault.records.map(entry => work(entry)).join("") :
             "<p>Give this client your public contact first. Once they sign, collect their confirmation here.</p>"}
           <div class="hd-actions">${button("add","Add confirmation",current.dirty ? "secondary" : "primary")}
@@ -106,7 +106,7 @@ export function mount(root) {
         <form data-task="choose">
         ${open.map(({vault}) => `<fieldset><legend>${escape(vault.label)} · ${escape(vault.issuer)}</legend>
           ${rows.map(({entry,owner},i)=>owner===vault?work(entry,i):"").join("") || "<p>No confirmations.</p>"}</fieldset>`).join("")}
-        <p>Only current approvals are selectable. Refresh expired or unknown status before sharing.</p>
+        <p>Only current approvals are selectable. Refresh an unknown status before sharing.</p>
         <div class="hd-actions">${submit("Review selection")}${button("request","New request")}${cancel()}</div></form>`;
       case "preview": return `<h2>Share with <bdi>${escape(request.audience)}</bdi>?</h2>
         <p>The presentation contains this request, the records below and a signature from each selected holder key. It includes no other jobs, wallet details or private keys.</p>

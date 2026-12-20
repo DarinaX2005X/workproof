@@ -93,7 +93,7 @@ function parsed(fail, work) {
 // in stops become withdrawn and slots in adds appear. Nothing else may change.
 async function checkStatus({fail}, status, {uid,statusKey,list,previous,adds = [],stops = []}) {
   const s = parsed(fail,() => validateStatuses([status])[0].payload);
-  if (s.issuer !== uid || s.list !== list || s.issuedAt > Date.now() || s.nextUpdate <= Date.now() ||
+  if (s.issuer !== uid || s.list !== list || s.issuedAt > Date.now() + 120000 ||
       !await verifyStatus(status,statusKey)) fail(400,'The status list is not signed by this client.');
   if (previous && s.revision <= JSON.parse(previous.status).payload.revision) {
     fail(409,'Your confirmations changed in another tab. Reload and try again.');
@@ -238,17 +238,6 @@ export async function handle(ctx) {
   if (path === '/api/signing' && method === 'GET') {
     const row = signing(db,uid);
     send(200,{signing:row ? {client:clientView(db,uid),vault:JSON.parse(row.vault),version:row.version} : null});
-    return true;
-  }
-  if (path === '/api/signing/status' && method === 'POST') {
-    const row = signing(db,uid);
-    if (!row) fail(404,'You have not signed anything yet.');
-    const body = await ctx.read();
-    const s = await checkStatus(ctx,body.status,{...row,previous:row});
-    const saved = db.prepare('UPDATE client_signing SET status=?,revision=? WHERE uid=? AND revision=?')
-      .run(JSON.stringify(body.status),s.revision,uid,row.revision);
-    if (!saved.changes) fail(409,'Your confirmations changed in another tab. Reload and try again.');
-    send(200,{ok:true});
     return true;
   }
   const match = jobPattern.exec(path);

@@ -1,14 +1,17 @@
 // Workproof v1. Pure local data and Web Crypto only. No wallet, network, storage or key discovery.
 const utf8 = new TextEncoder();
 const DAY = 86_400_000;
+const SKEW = 2 * 60_000; // Two honest clocks rarely agree to the second.
 const TTL = 15 * 60_000;
 const PACKET_LIMIT = 256 * 1024;
 const LIST_LIMIT = 2 * 1024 * 1024;
-// A client either confirms the work alone or also states that it was paid.
-// Neither sentence is evidence of a payment.
-export const PAID_STATEMENT = 'Work accepted and paid in ZEC';
+// A client confirms the work. They may add that they paid on the test network.
+// Neither sentence is evidence of a payment. The last one is the wording of the
+// first records. It still verifies and is never signed again.
 export const WORK_STATEMENT = 'Work accepted';
-const statements = new Set([PAID_STATEMENT,WORK_STATEMENT]);
+export const PAID_STATEMENT = 'Work accepted and paid in TAZ on the Zcash testnet';
+export const FIRST_STATEMENT = 'Work accepted and paid in ZEC';
+const statements = new Set([WORK_STATEMENT,PAID_STATEMENT,FIRST_STATEMENT]);
 const header = type => ({v: 1, type, network: 'testnet'});
 
 function check(ok, error = 'Invalid Workproof data') {
@@ -217,7 +220,7 @@ export async function issueAcceptance(input, pair) {
   fields(input,'issuer label keyVersion holder engagement milestone title work period list',
     'name slot issuance issuedAt expiresAt statement');
   const now = input.issuedAt ?? Date.now();
-  const payload = {...header('acceptance'), statement:PAID_STATEMENT, issuance:id(), slot:id(),
+  const payload = {...header('acceptance'), statement:WORK_STATEMENT, issuance:id(), slot:id(),
     issuedAt:now, expiresAt:now + 365 * DAY, ...input};
   validateAcceptance(payload);
   check(payload.holder !== pair.publicKey, 'Holder and issuer keys must differ');
@@ -302,12 +305,13 @@ async function statusIndex(statuses, pins, state, now) {
 
   for (const {payload:s, signature} of statuses) {
     const pin = pins.get(pinId(s));
-    if (!authorized(pin,s.issuedAt) || s.issuedAt > now || !await verify(s,signature,pin.statusKey)) continue;
+    if (!authorized(pin,s.issuedAt) || s.issuedAt > now + SKEW || !await verify(s,signature,pin.statusKey)) continue;
     const {issuer,list,revision,issuedAt} = s;
     const ref = groupId(s);
     const prior = water.get(ref);
-    // A stale authenticated withdrawal is still final. Active status always
-    // needs fresh, explicit coverage from an appropriate list revision.
+    // Any authenticated withdrawal is final, however old. An active entry stands
+    // until a newer list says otherwise. The result carries the date of the list,
+    // and the caller has to show it.
     for (const {slot,status} of s.entries) {
       const item = {issuer,list,slot,status};
       if (status === 'revoked' || (status === 'superseded' && !terminal.has(slotId(item)))) {
@@ -326,7 +330,7 @@ async function statusIndex(statuses, pins, state, now) {
       continue;
     }
     water.set(ref,{issuer,list,revision,digest:hash,issuedAt});
-    lists.set(ref,{issuedAt,until:Math.min(s.nextUpdate,issuedAt + DAY),
+    lists.set(ref,{issuedAt,
       slots:new Map(s.entries.map(entry => [entry.slot,entry.status]))});
   }
   state.water = [...water.values()];
@@ -340,7 +344,7 @@ async function statusIndex(statuses, pins, state, now) {
     if (!snapshot) return {status:rollback.has(ref) ? 'rollback' : 'unknown-status',asOf:null};
     const asOf = snapshot.issuedAt;
     if (asOf < a.issuedAt || !snapshot.slots.has(a.slot)) return {status:'unknown-status',asOf:null};
-    return {status:now < snapshot.until ? 'active' : 'stale',asOf};
+    return {status:'active',asOf};
   };
 }
 
@@ -351,7 +355,7 @@ async function inspect(record, pins, reserved, statusOf, now) {
   if (!pin) status = 'unknown-issuer';
   else if (!await verify(a,signature,pin.publicKey)) status = 'invalid-signature';
   else if (a.label !== pin.label || !authorized(pin,a.issuedAt) || reserved.has(a.holder)) status = 'issuer-mismatch';
-  else if (a.issuedAt > now) status = 'future';
+  else if (a.issuedAt > now + SKEW) status = 'future';
   else {
     const snapshot = statusOf(a);
     if (now < a.expiresAt || ['revoked','superseded'].includes(snapshot.status)) {

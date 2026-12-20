@@ -153,7 +153,7 @@ const statuses = {
   active:"Current approval", "unknown-issuer":"Issuer unknown · obtain trusted keys independently",
   "invalid-signature":"Invalid signature · the claim may have changed",
   expired:"Approval expired", "unknown-status":"Status unknown · no usable signed status",
-  stale:"Status expired · request a current snapshot", revoked:"Revoked · ask for different work",
+  revoked:"Revoked · ask for different work",
   superseded:"Replaced · request the new record", duplicate:"Duplicate · counted once",
   conflict:"Conflicting records · ask the client to resolve them",
   rollback:"Older or conflicting status · request an updated snapshot",
@@ -184,14 +184,14 @@ function display(result, bundle, challenge) {
     for (const r of repeats) add(root,"p",r.label + " confirms " + r.engagements + " separate commissions for the same holder key.");
     if (!repeats.length && valid) add(root,"p","Two distinct commissions must share a recognized issuer and holder key. Multiple milestones count once.");
   }
-  add(root,"p","The client reports payment. This check cannot establish settlement, identity or quality.");
+  add(root,"p","These are the clients’ own statements. This check cannot establish payment, identity or quality.");
   for (const f of findings) {
     const r = f.record;
     const row = add(root,"article","");
     add(row,"h3",r.title);
     add(row,"p",r.label + " · " + r.work + " · " + r.period);
     add(row,"strong",statuses[f.status] || "Unconfirmed · " + f.status, f.valid ? "" : "warn");
-    if (f.asOf) add(row,"p","Status as of " + date(f.asOf));
+    if (f.asOf) add(row,"p","Not withdrawn as of " + date(f.asOf) + ". Load a newer status file to check again.");
     if (f.valid) {
       const pin = bundle.pins.find(p => p.issuer === r.issuer && p.keyVersion === r.keyVersion);
       add(row,"p","Client statement · “" + r.statement + "”");

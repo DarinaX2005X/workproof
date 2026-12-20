@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { createServer } from '../server/main.mjs';
-import { PAID_STATEMENT, WORK_STATEMENT, present, signStatus, verifyPresentation } from '../proof/core.mjs';
+import { PAID_STATEMENT, present, verifyPresentation } from '../proof/core.mjs';
 import { createHolder, createIssuer, unlockVault } from '../proof/studio/vault.mjs';
 import { groupWork } from '../proof/share.mjs';
 
@@ -64,7 +64,7 @@ async function start(t) {
     const current = (await client('signing')).signing;
     vault ??= current ? await unlockVault(current.vault,passphrase) : await createIssuer({issuer:client.id,label:client.alias});
     if (current) await vault.follow(current.client.status);
-    const record = await vault.issue({statement:WORK_STATEMENT,title,work:'Print design',period:'December 2026',reissue,
+    const record = await vault.issue({confirmed:true,paid:false,title,work:'Print design',period:'December 2026',reissue,
       contact:{kind:'workproof.holder.v1',chain:'test',issuer:client.id,publicKey:r.confirmation.contact},
       accepted:{kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:job.title,amountZat:'14000000',memo:'WP1:' + r.locator}});
     const [status] = await vault.snapshot();
@@ -164,15 +164,7 @@ test('withdrawal reaches everyone, cannot be undone by a later list and allows a
 
   const {signing} = await client('signing');
   const vault = await unlockVault(signing.vault,passphrase);
-  const key = vault.statusKey();
-  const renew = (revision,entries) => signStatus({issuer:client.id,keyVersion:1,list:offer.status.payload.list,revision,entries},key);
   const {slot} = offer.record.payload;
-  await client('signing/status',{status:await renew(2,[{slot,status:'active'}])});
-  await client('signing/status',{status:await renew(2,[{slot,status:'active'}])},409);
-  await client('signing/status',{status:await renew(3,[{slot,status:'revoked'}])},409);
-  await client('signing/status',{status:await renew(3,[])},409);
-  await artist('signing/status',{status:await renew(3,[{slot,status:'active'}])},404);
-
   await vault.follow((await client('signing')).signing.client.status);
   const [status] = await vault.revoke(offer.record.payload.issuance,true);
   const body = {status,version:signing.version,vault:await vault.seal(passphrase)};
@@ -183,7 +175,9 @@ test('withdrawal reaches everyone, cannot be undone by a later list and allows a
   assert.equal((await artist(path)).room.confirmation.state,'withdrawn');
   const seen = await check(await client('people/' + artist.id + '/confirmations'));
   assert.equal(seen.findings[0].status,'revoked');
-  await client('signing/status',{status:await renew(status.payload.revision + 1,[{slot,status:'active'}])},409);
+  // An old copy of the vault cannot bring it back while confirming another job.
+  const next = await w.room(client,artist,'Two');
+  await assert.rejects(w.sign(client,next,artist,{vault:await unlockVault(signing.vault,passphrase)}),/does not match/);
 
   const fixed = await w.sign(client,path,artist,{title:'Window display',reissue:true});
   await client(url,fixed);
@@ -204,7 +198,7 @@ test('a confirmation cannot claim a payment, precede acceptance or borrow a name
   const good = await w.sign(client,path,artist);
   const vault = await createIssuer({issuer:client.id,label:client.alias});
   const {room} = await client(path);
-  const record = await vault.issue({paid:true,title:'Poster',work:'Print',period:'2026',
+  const record = await vault.issue({confirmed:true,paid:true,title:'Poster',work:'Print',period:'2026',
     contact:{kind:'workproof.holder.v1',chain:'test',issuer:client.id,publicKey:room.confirmation.contact},
     accepted:{kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:'x',amountZat:'5',memo:'WP1:' + room.locator}});
   assert.equal(record.payload.statement,PAID_STATEMENT);

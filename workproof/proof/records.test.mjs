@@ -41,7 +41,8 @@ function actors(io,issuer) {
   io.run(a,['issuer','--vault',client,'--issuer',issuer,'--label','Press ' + issuer,'--out',pins]);
   io.run(b,['holder','--vault',holder,'--issuer',issuer,'--out',contact]);
   const issue = (file,title,out) => ['issue','--vault',client,'--accepted',file,'--holder',contact,
-    '--title',title,'--work','Web development','--period','December 2026','--out',out,'--confirm-paid'];
+    '--title',title,'--work','Web development','--period','December 2026','--out',out,
+    title.startsWith('Paid') ? '--confirm-paid' : '--confirm-work'];
   const status = ['status','--vault',client,'--out',statuses];
   const selection = ['--vault',holder,'--pins',pins,'--status',statuses];
   return {a,b,client,holder,pins,contact,statuses,issue,status,selection};

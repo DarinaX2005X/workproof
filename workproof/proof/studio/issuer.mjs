@@ -1,4 +1,5 @@
 import {createIssuer, unlockVault, parseFile} from './vault.mjs';
+import {PAID_STATEMENT, WORK_STATEMENT} from '../core.mjs';
 
 const escape = v => String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const button = (name,label,style='plain',id='') =>
@@ -69,8 +70,8 @@ export function mount(root) {
         <div class="ic-actions">${submit(create?'Create vault':'Unlock vault')}
           ${button(create?'open':'create',create?'Open existing vault':'Create a vault')}</div>
       </form>
-      <aside><h3>Confirm paid work</h3>
-        <p>As the client, you can give a freelancer a signed record of a job you accepted and paid for on testnet.</p>
+      <aside><h3>Confirm finished work</h3>
+        <p>As the client, you can give a freelancer a signed record of a job you accepted. You can also state that you paid on the testnet.</p>
         <p>Keep your encrypted vault on this device and use its newest copy in one tab at a time. An older copy can lose past decisions.</p>
         <p>Use a separate signing identity here. Never enter wallet keys, a recovery phrase or a wallet password.</p>
       </aside></div>`);
@@ -109,7 +110,7 @@ export function mount(root) {
           ${button('record','Download acceptance','primary',recent.payload.issuance)}`:''}
         <h3>Record status</h3>
         <p>Reviewers need a recent signed list. It contains status identifiers for all records, without project details.</p>
-        ${status?`<p>Revision ${vault.revision} · Update by ${date(status[0].payload.nextUpdate)}</p>
+        ${status?`<p>Revision ${vault.revision} · Signed ${date(status[0].payload.issuedAt)}. It counts until you sign a newer one.</p>
           ${button('status','Download status','secondary')}`:''}
         ${vault.records.length?button('refresh','Refresh status'):''}
         ${!dirty?downloads():''}
@@ -156,13 +157,14 @@ export function mount(root) {
       <div class="ic-columns">${privateTerms()}<section>
         <h3>Public acceptance</h3>
         <p><strong>${escape(draft.title)}</strong></p><p>${escape(draft.work)} · ${escape(draft.period)}</p>
-        <p>Work accepted and paid in ZEC</p>
+        <p>${WORK_STATEMENT}</p>
         <p>${prior?'Milestone of '+escape(prior.payload.title):'Separate commission'}</p>
         <p>Holder key ${key(contact.publicKey)}</p>
         <p>Includes your client name and ID, key version, dates, signature and record identifiers. These can link jobs. Recipients can keep copies.</p>
       </section></div>
       ${check('I independently verified that the freelancer controls this holder key.')}
-      ${check('I accepted the work and checked the matching testnet ZEC payment in Zingo.')}
+      ${check('I accepted this work.')}
+      <label class="ic-check"><input type="checkbox" name="paid"><span>Optional. I checked the matching testnet payment in Zingo. Sign “${PAID_STATEMENT}” instead.</span></label>
       ${check('The public text is safe to share and omits private terms.')}
       <div class="ic-actions">${submit('Sign acceptance')}${button('compose','Edit public text')}${button('desk','Cancel')}</div>
     </form>`);
@@ -259,7 +261,7 @@ export function mount(root) {
       return review();
     }
     if (task==='sign') {
-      try { recent=await vault.issue({accepted,contact,...draft,paid:true}); }
+      try { recent=await vault.issue({accepted,contact,...draft,confirmed:true,paid:data.get('paid')==='on'}); }
       catch { return error('Signing failed. Check public wording, contact and payment reference. A withdrawn record or a reference used with different terms cannot be signed again.'); }
       dirty=true;
       status=null;

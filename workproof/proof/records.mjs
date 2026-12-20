@@ -9,7 +9,7 @@ import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { id, issueAcceptance, parseJSON, present, signStatus, validatePins,
-  validateRequest, validateStatuses, verifyPresentation } from './core.mjs';
+  validateRequest, validateStatuses, verifyPresentation, PAID_STATEMENT, WORK_STATEMENT } from './core.mjs';
 
 const usage = [
   'Workproof · offline testnet application records · Node 22.13+',
@@ -17,12 +17,14 @@ const usage = [
   '  issuer  --issuer ID --label NAME',
   '  holder  --issuer ID',
   '  issue   --accepted FILE --holder FILE --title TEXT --work TEXT --period TEXT',
-  '          [--same-as RECORD] --confirm-paid',
+  '          [--same-as RECORD] --confirm-work | --confirm-paid',
   '  status  [--revoke RECORD --confirm-withdraw]',
   '  present --request FILE --audience TEXT --record FILE --pins FILE --status FILE --confirm-share',
   '          Repeat --record to select work. Repeat --vault, --pins and --status for different issuers.',
   'A passphrase is read per vault from a hidden terminal prompt or one line of piped stdin.',
-  'The client attests payment. This tool does not check settlement. Read records-guide.md first.'
+  '--confirm-work signs "' + WORK_STATEMENT + '".',
+  '--confirm-paid signs "' + PAID_STATEMENT + '". This tool does not check any payment.',
+  'Read records-guide.md first.'
 ].join('\n');
 const repo = realpathSync(fileURLToPath(new URL('../../',import.meta.url)));
 const limit = 256 * 1024;
@@ -37,7 +39,7 @@ function requireThat(ok, message) {
 
 function argsFor(cmd, args) {
   const commands = {
-    issuer:'issuer label', holder:'issuer', issue:'accepted holder title work period same-as confirm-paid',
+    issuer:'issuer label', holder:'issuer', issue:'accepted holder title work period same-as confirm-work confirm-paid',
     status:'revoke confirm-withdraw', present:'request audience record pins status confirm-share'
   };
   requireThat(Object.hasOwn(commands,cmd),usage);
@@ -54,12 +56,14 @@ function argsFor(cmd, args) {
   const values = parsed.values;
   for (const [name,option] of Object.entries(options)) {
     if (!option.multiple) requireThat(parsed.tokens.filter(t => t.name === name).length <= 1, 'Repeated --' + name);
-    if (!['same-as','revoke','confirm-withdraw'].includes(name)) {
+    if (!['same-as','revoke','confirm-withdraw','confirm-work','confirm-paid'].includes(name)) {
       requireThat(values[name], 'Required --' + name + '. Run with --help for details.');
     }
   }
   requireThat(Boolean(values.revoke) === Boolean(values['confirm-withdraw']),
     'Withdrawal requires both --revoke RECORD and --confirm-withdraw.');
+  requireThat(cmd !== 'issue' || Boolean(values['confirm-work']) !== Boolean(values['confirm-paid']),
+    'Choose --confirm-work, or --confirm-paid to also state a testnet payment.');
   return values;
 }
 
@@ -202,8 +206,11 @@ async function issue(registry,opts,key) {
     'Keep the private locator and amount out of the public fields.');
   const locator = hash(a.memo);
   const existing = registry.items.find(item => item.locator === locator);
+  const paid = Boolean(opts['confirm-paid']);
   // An identical retry recovers the original artifact, including after an interrupted output write.
-  const intent = hash(json([a.memo,a.title,a.amountZat,h.publicKey,title,work,period,prior?.record.payload.engagement]));
+  const terms = [a.memo,a.title,a.amountZat,h.publicKey,title,work,period,prior?.record.payload.engagement];
+  if (!paid) terms.push(WORK_STATEMENT);
+  const intent = hash(json(terms));
   if (existing) {
     requireThat(existing.intent === intent && !existing.revoked,
       'This accepted project was already issued with different fields or has been withdrawn.');
@@ -211,7 +218,7 @@ async function issue(registry,opts,key) {
   }
   const record = await issueAcceptance({
     issuer,label,keyVersion,holder:h.publicKey,list:registry.list,title,work,period,
-    engagement:prior?.record.payload.engagement ?? id(),milestone:id()
+    statement:paid ? PAID_STATEMENT : WORK_STATEMENT,engagement:prior?.record.payload.engagement ?? id(),milestone:id()
   },key);
   registry.items.push({locator,intent,record,revoked:false});
   return record;
@@ -294,7 +301,7 @@ async function main() {
   } finally {
     for (const secret of secrets) secret.fill(0);
   }
-  console.log('Testnet file saved. No wallet or network was accessed. Payment is a client statement.');
+  console.log('Testnet file saved. No wallet or network was accessed, and no payment was checked.');
 }
 
 main().catch(error => {

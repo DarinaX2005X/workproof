@@ -11,7 +11,7 @@ async function world(label = 'Fennel Press', issuer = 'fennel') {
   const client = await createIssuer({issuer,label});
   const holder = await createHolder({issuer});
   const sign = (title,terms = accepted(),extra = {}) => client.issue({accepted:terms,contact:holder.contact(),
-    statement:WORK_STATEMENT,title,work:'Illustration',period:'December 2026',...extra});
+    confirmed:true,paid:false,title,work:'Illustration',period:'December 2026',...extra});
   return {client,holder,sign,records:[await sign('Seed packet drawings'),await sign('Market poster')]};
 }
 const trust = pins => pins.map(pin => ({...pin,source:'Compared by phone'}));
@@ -21,9 +21,15 @@ test('a confirmation says nothing about payment unless the client adds it',async
   assert.equal(records[0].payload.statement,WORK_STATEMENT);
   assert.doesNotMatch(JSON.stringify(records),/Secret launch|18000000|WP1:/);
   const terms = {accepted:accepted(),contact:holder.contact(),title:'Booklet',work:'Layout',period:'2026'};
-  await assert.rejects(client.issue({...terms,statement:PAID_STATEMENT}),/Confirm/);
-  await assert.rejects(client.issue({...terms,statement:WORK_STATEMENT,paid:true}),/Confirm/);
-  await assert.rejects(client.issue({...terms,statement:'Excellent work',paid:true}),/Confirm/);
+  await assert.rejects(client.issue({...terms,confirmed:true}),/mention the payment/);
+  await assert.rejects(client.issue({...terms,paid:false}),/Confirm/);
+  const paid = await client.issue({...terms,confirmed:true,paid:true});
+  assert.equal(paid.payload.statement,PAID_STATEMENT);
+  assert.match(PAID_STATEMENT,/TAZ.*testnet/);
+  for (const title of ['Paid 0.18 ZEC job','Job for 0,18','WP1:' + 'a'.repeat(32)]) {
+    await assert.rejects(client.issue({...terms,accepted:accepted(),confirmed:true,paid:false,title}),/Leave the fee/);
+  }
+  await client.issue({...terms,accepted:accepted(),confirmed:true,paid:false,title:'18 posters, 0.5 m wide'});
 });
 
 test('one file is readable without trusting the keys inside it',async () => {
@@ -138,7 +144,7 @@ test('an unverified record never names, creates or joins a client',async () => {
 test('one client who used two freelancer keys is still one client',async () => {
   const {client,holder,records:[mine]} = await world();
   const someone = await createHolder({issuer:'fennel'});
-  const theirs = await client.issue({accepted:accepted(),contact:someone.contact(),statement:WORK_STATEMENT,
+  const theirs = await client.issue({accepted:accepted(),contact:someone.contact(),confirmed:true,paid:false,
     title:'Crate labels',work:'Illustration',period:'2026'});
   const packet = {v:1,type:'presentation',network:'testnet',records:[mine,theirs],request:null,responses:[]};
   const answer = explain(await reviewShare(makeShare(packet,await client.snapshot(),client.pins()),{trusted:trust(client.pins())}));
