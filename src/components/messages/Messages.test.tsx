@@ -88,11 +88,12 @@ describe("Messages", () => {
   it("shows 'Load more' when there are more than 100 messages, and clicking increments", async () => {
     const vts = Array.from({ length: 150 }, (_, i) => makeVt({ txid: `tx${i}` }));
     render(<Messages />, { contextOverrides: { messages: vts } });
-    const btn = await screen.findByRole("button", { name: /Load more/i });
+    // Role queries compute a name for every card here and can outlast the test limit on a busy machine.
+    const btn = await screen.findByText(/Load more/i, { selector: "button" });
     fireEvent.click(btn);
     // After clicking, all 150 are shown so Load more should disappear.
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: /Load more/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Load more/i)).not.toBeInTheDocument();
     });
   });
 
