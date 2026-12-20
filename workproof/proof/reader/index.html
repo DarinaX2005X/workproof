@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Workproof · Independent review</title>
+  <link rel="stylesheet" href="reader.css">
+  <script type="module" src="reader.mjs"></script>
+</head>
+<body>
+  <header><strong>Workproof</strong><span>Independent review · Testnet</span></header>
+  <main>
+    <div class="intro">
+      <h1>Check a work history</h1>
+      <p>Check client signatures, approval status and repeat commissions on this device. No account or wallet required.</p>
+    </div>
+    <noscript>JavaScript is required for local signature checks.</noscript>
+    <p id="boot">Loading local verification tools…</p>
+    <div hidden id="app">
+      <nav aria-label="Source">
+        <button id="files" aria-pressed="true">Review files</button>
+        <button id="demo" aria-pressed="false">Try an example</button>
+      </nav>
+      <div class="layout">
+        <section id="source">
+          <div id="real">
+            <h2>Review files</h2>
+            <p>Choose JSON files. Nothing you open is uploaded.</p>
+            <label for="packet">Freelancer’s presentation</label>
+            <input id="packet" type="file" accept=".json,application/json">
+            <label for="pins">Trusted issuer keys</label>
+            <p>Get these separately through a known client channel. Without them the issuer stays unknown.</p>
+            <input id="pins" type="file" accept=".json,application/json">
+            <div id="trusted" hidden>
+              <details open><summary>Inspect issuer keys</summary><pre id="keys"></pre></details>
+              <label class="choice"><input id="consent" type="checkbox">I confirmed these keys independently.</label>
+            </div>
+            <label for="statuses">Signed status records</label>
+            <p>Missing or stale records cannot establish current approval.</p>
+            <input id="statuses" type="file" accept=".json,application/json">
+          </div>
+          <div id="sample" hidden>
+            <h2>Fictional commissions</h2>
+            <p>Alpine Press and the freelancer use fresh local keys. Signatures are real. The jobs, payments and issuer trust are simulated.</p>
+            <fieldset><legend>Choose what the freelancer shares</legend><div id="choices"></div></fieldset>
+            <details><summary>Preview exact signed records</summary><pre id="preview"></pre></details>
+            <label for="mode">Example conditions</label>
+            <select id="mode">
+              <option value="current">Current approvals</option>
+              <option value="unknown">No trusted issuer keys</option>
+              <option value="offline">No status records</option>
+              <option value="revoked">Revoke Winter routes</option>
+              <option value="edited">Edit a signed title</option>
+              <option value="missing">No holder response</option>
+            </select>
+            <p id="revoked" hidden>Winter routes stays revoked for this issuer. Start a new example for fresh keys.</p>
+          </div>
+          <div class="actions"><button class="primary" id="check">Check presentation</button><button id="clear">Clear files</button></div>
+          <p role="alert" id="error"></p>
+          <div id="downloads" hidden></div>
+        </section>
+        <aside>
+          <h2 id="ask">Request a fresh response</h2>
+          <p id="guide">A copied presentation can show client approvals. To check who controls the holder keys, first create a single-use request.</p>
+          <label for="audience">Who is asking?</label>
+          <input id="audience" type="text" maxlength="60" placeholder="Your organization">
+          <button id="create">Create request</button>
+          <div id="pending" hidden>
+            <p id="deadline"></p>
+            <button id="download">Download request</button>
+            <details><summary>Request fields</summary><pre id="request"></pre></details>
+          </div>
+          <details id="limits"><summary>Privacy and limits</summary>
+            <p>Your files stay in this tab. The reader stores status revisions, issuer and list identifiers, terminal status slots and used request IDs in this browser to detect rollback and replay. Clearing website data removes that protection.</p>
+            <p>The request discloses your chosen name. Keep this tab open. Refreshing loses the outstanding challenge. A new browser cannot detect a newer status it hasn’t seen.</p>
+            <p>Clients attest to payment. This reader cannot confirm shielded settlement, personal identity, quality, ownership of portfolio files or the full work history. It never resolves names or contacts issuers.</p>
+          </details>
+        </aside>
+      </div>
+      <section id="results" hidden aria-live="polite" tabindex="-1"></section>
+    </div>
+  </main>
+</body>
+</html>

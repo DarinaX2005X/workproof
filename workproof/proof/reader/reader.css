@@ -1,0 +1,66 @@
+@font-face{font-family:DM;src:url(/fonts/DMSans.woff2);font-weight:100 1000;font-display:swap}
+@font-face{font-family:News;src:url(/fonts/Newsreader.woff2);font-weight:200 800;font-display:swap}
+:root{--paper:#f8f4e9;--sheet:#fffbf1;--ink:#352436;--soft:#ede2cf;--accent:#9c421f;--line:#d6c8b5;--muted:#6b5754}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--paper);color:var(--ink);font:16px/1.46 DM,Arial,sans-serif;margin:0;accent-color:var(--ink);overflow-wrap:anywhere}
+main,header{width:min(1040px,90%);margin:auto}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:21px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--muted)}
+header strong{color:var(--ink);font-size:23px;font-weight:780;letter-spacing:-.055em}
+main{padding:clamp(30px,5vw,56px) 0 12vh}
+h1,h2,h3{font:500 32px/1.06 News,Georgia,serif;letter-spacing:-.035em;margin:0;text-wrap:balance}
+h1{font-size:clamp(42px,5.5vw,64px)}
+h3{font-size:26px}
+p{margin:8px 0;color:var(--muted);max-width:68ch}
+.intro p{font-size:18px;max-width:60ch}
+button,select,input{font:inherit;min-width:0;color:var(--ink);max-width:100%}
+button,select,input[type=text],input::file-selector-button{border:0;border-radius:8px;background:var(--soft);min-height:44px;padding:10px 16px;font:600 15px/1.3 DM,Arial,sans-serif;color:var(--ink);cursor:pointer}
+button.primary,button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+button:hover,input::file-selector-button:hover{background:#e4d1b7}
+button.primary:hover,button[aria-pressed=true]:hover{background:#513451}
+button:disabled{cursor:wait;opacity:.6}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+nav,.actions,#downloads{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+nav{margin:25px 0 20px}
+.layout{display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:clamp(26px,5vw,72px);align-items:start}
+#source{padding:clamp(20px,3vw,36px);background:var(--sheet);box-shadow:0 1px 2px #432c2229,0 12px 40px #42202408;border-radius:12px}
+aside{padding-top:28px}
+label,legend{display:block;font-weight:650;margin-top:19px}
+label+p,#sample p{font-size:15px;margin:4px 0}
+select,input[type=text]{width:100%;background:var(--sheet);border:1px solid var(--line);font-size:16px;font-weight:450;margin:7px 0 12px;cursor:auto}
+select{cursor:pointer}
+input[type=file]{display:block;width:100%;margin:7px 0 3px;font-size:14px;cursor:pointer}
+input::file-selector-button{margin-right:12px;min-height:40px;padding:8px 12px}
+input::placeholder{color:var(--muted)}
+fieldset{border:0;padding:0;min-width:0;margin:24px 0 4px}
+legend{margin:0 0 6px;padding:0}
+.choice{display:flex;align-items:flex-start;gap:11px;margin:0;padding:9px 0;font-weight:500;cursor:pointer}
+input[type=checkbox]{width:19px;height:19px;flex:none;margin:2px 0 0}
+small{display:block;color:var(--muted);font-size:14px}
+.actions{margin-top:25px}
+summary{color:var(--accent);font-weight:600;cursor:pointer;min-height:40px;padding-block:9px}
+summary:hover{text-decoration:underline;text-underline-offset:3px}
+details{margin-top:8px;font-size:15px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 DM,Arial,sans-serif;max-height:260px;overflow:auto;background:var(--paper);padding:12px}
+aside pre{background:var(--sheet)}
+#error,.warn,#sample #revoked{color:var(--accent);font-weight:600}
+#error:empty{display:none}
+#downloads button{font-size:14px;padding:7px 10px;min-height:38px}
+#downloads p{flex-basis:100%}
+#pending{margin-top:16px}
+#limits{margin-top:22px}
+#results{margin-top:36px;outline:0;scroll-margin-top:22px}
+#results h2{font-size:clamp(34px,4vw,45px)}
+#results article{padding-block:21px;border-top:1px solid var(--line)}
+#results article:first-of-type{margin-top:20px}
+#results article p{margin:5px 0}
+#results pre{background:var(--sheet)}
+#results .sample-label{color:var(--accent);font-weight:650}
+@media(max-width:740px){
+  .layout{display:block}
+  header span{text-align:right}
+  .intro p{font-size:16px}
+  nav{gap:5px}
+  nav button{padding:9px 12px}
+  #source{padding:19px 16px}
+}
