@@ -104,7 +104,8 @@ self.addEventListener('activate', event => event.waitUntil(self.clients.claim())
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   if (url.origin !== location.origin) return
-  if (url.pathname === '/__reset' && event.request.method === 'POST') {
+  // Another site can post a form here, but it cannot add this header.
+  if (url.pathname === '/__reset' && event.request.method === 'POST' && event.request.headers.get('x-workproof') === '1') {
     event.respondWith(queue = queue.then(async () => {
       await store('readwrite', s => s.clear())
       cookie = ''; ready = undefined; server = undefined

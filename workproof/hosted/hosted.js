@@ -13,7 +13,7 @@
     reset.textContent = 'Reset demo'
     reset.addEventListener('click', async () => {
       reset.disabled = true
-      try { await fetch('/__reset', {method: 'POST'}) } catch {}
+      try { await fetch('/__reset', {method: 'POST', headers: {'X-Workproof': '1'}}) } catch {}
       location.assign('/')
     })
     note.append(text, reset)
