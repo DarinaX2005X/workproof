@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { getProfile } from './portfolio.mjs';
+import * as confirmations from './confirmations.mjs';
 
 export function init(db) {
   db.exec(`
@@ -51,6 +52,7 @@ export function init(db) {
     INSERT OR IGNORE INTO market_reviews
       SELECT job,1,feedback,stage FROM market_rooms WHERE stage IN ('revision','accepted');
   `);
+  confirmations.init(db);
 }
 
 function field(value, name, max, fail) {
@@ -109,7 +111,7 @@ function readJob({db,uid}, job) {
     WHERE job=? AND (applicant=? OR ?) ORDER BY rowid`
   ).all(job.id,uid,Number(job.owner === uid)).map(a => ({
     id:a.id, applicant:a.applicant, profile:JSON.parse(a.profile),
-    message:a.message, amount:amount(a.zats)
+    message:a.message, amount:amount(a.zats), confirmed:confirmations.shown(db,a.applicant)
   }));
   const r = db.prepare('SELECT * FROM market_rooms WHERE job=? AND (freelancer=? OR ?)')
     .get(job.id,uid,Number(job.owner === uid));
@@ -123,7 +125,8 @@ function readJob({db,uid}, job) {
       COALESCE(v.feedback,'') AS feedback, COALESCE(v.decision,'submitted') AS decision
       FROM market_deliveries d LEFT JOIN market_reviews v USING(job,number)
       WHERE d.job=? ORDER BY d.number`).all(job.id),
-    messages:db.prepare('SELECT role,text FROM market_messages WHERE job=? ORDER BY seq').all(job.id)
+    messages:db.prepare('SELECT role,text FROM market_messages WHERE job=? ORDER BY seq').all(job.id),
+    confirmation:confirmations.roomView(db,job.id,job.owner,r.freelancer)
   } : null;
   return {job,applications,room};
 }
