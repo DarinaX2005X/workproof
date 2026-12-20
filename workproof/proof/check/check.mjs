@@ -1,5 +1,5 @@
 import {createRequest} from '../core.mjs';
-import {clientCode, explain, plainCode, readShare, requestText, reviewShare} from '../share.mjs';
+import {clientCode, explain, plainCode, readShare, requestText, reviewShare, stands} from '../share.mjs';
 
 const $ = id => document.getElementById(id);
 // Shared with the separate-file reader, so both know the same withdrawals and used requests.
@@ -47,17 +47,19 @@ async function check() {
 }
 
 const verdicts = {
-  active:'Confirmed by the client', stale:'Signed, but the client’s last word has run out', revoked:'Withdrawn by the client',
-  superseded:'Replaced by the client', expired:'More than a year old', conflict:'Two versions of the same job',
+  active:'Signature valid, confirmation current', stale:'Signature valid, but the client’s last word has run out',
+  revoked:'Signature valid, but withdrawn by the client', superseded:'Signature valid, but replaced by the client', expired:'More than a year old', conflict:'Two versions of the same job',
   rollback:'Older than what you already checked', 'unknown-status':'No record of whether it still stands'
 };
-function item(list, finding) {
+function item(list, finding, items) {
   const r = finding.record, li = add(list,'li','',finding.valid ? {} :
     {class:'is-off on-ground' + (['revoked','superseded'].includes(finding.status) ? ' is-withdrawn' : '')});
   add(li,'strong',r.title,{dir:'auto'});
   add(li,'span',`${r.work} · ${r.period}`,{dir:'auto'});
+  const stages = items.filter(f => stands(f) && f.record.engagement === r.engagement).length;
+  if (stands(finding) && items.length > 1) add(li,'p',stages > 1 ? `One of ${stages} stages of the same job` : 'A separate job');
   const unchecked = finding.status === 'active' && finding.trust === 'unchecked';
-  add(li,'p',unchecked ? 'Signed, by a client you have not checked' : verdicts[finding.status] || 'Not what a client signed. Ignore it.');
+  add(li,'p',unchecked ? 'Signature fits the key in this file, which you have not checked yet' : verdicts[finding.status] || 'The signature does not fit these words. Ignore this entry.');
 }
 
 // The client's block. A file has names and keys in it, and no pictures.
@@ -69,7 +71,7 @@ function block(box, name, items, count, note) {
   add(text,'h3',name,{dir:'auto'});
   add(text,'p',note || Look.hired(count),ok && count ? {} : {class:'is-none'});
   const list = add(part,'ul');
-  items.forEach(finding => item(list,finding));
+  items.forEach(finding => item(list,finding,items));
   return part;
 }
 
@@ -94,6 +96,7 @@ function show(review) {
     add(part,'p','Ask this Workproof marketplace whether it knows the client and whether they took anything back. It learns that someone is checking this client, not which freelancer or job.');
     action(add(part,'button','Ask Workproof',{type:'button',class:'primary'}),() => lookUp(ids));
   }
+  $('meaning').hidden = answer.tone === 'bad';
   box.focus();
 }
 
@@ -102,7 +105,7 @@ function trust(part, client) {
   if (client.trust === 'confirmed') {
     const pin = load(localStorage,known,[]).find(p => refOf(p) === refOf(client));
     add(details,'summary','You checked this client');
-    add(details,'p',pin.source);
+    add(details,'p',pin.source + ' You trust the key because the client gave you the code themselves.');
     action(add(details,'button','Forget this client',{type:'button',class:'plain'}),async () => {
       localStorage.setItem(known,JSON.stringify(load(localStorage,known,[]).filter(p => refOf(p) !== refOf(client))));
       note = '';
@@ -110,7 +113,9 @@ function trust(part, client) {
     });
     return;
   }
-  if (client.trust === 'listed') add(part,'p',`Workproof has a client account that signs as ${client.label}. It does not check who runs that account.`);
+  add(part,'p',client.trust === 'listed' ?
+    `You trust this key because Workproof, not the file, says it belongs to the client account ${client.label}. Workproof does not check who runs that account.` :
+    'The key came inside this file. It shows that nothing was changed after signing, but not whose key it is.');
   details.open = client.trust === 'unchecked';
   add(details,'summary',`Make sure it is really ${client.label}`);
   add(details,'p',`Find ${client.label} yourself, not through the freelancer, and ask for their client code. Type it here. If it matches, this browser remembers them.`);
@@ -196,7 +201,7 @@ $('copy').addEventListener('click',async () => {
 });
 async function openFile(read) {
   $('error').textContent = '';
-  $('answer').hidden = true;
+  $('answer').hidden = $('meaning').hidden = true;
   note = '';
   answered = false;
   asked = new Set();
@@ -220,6 +225,7 @@ async function examples() {
   if (!demo) return;
   $('examples').hidden = false;
   for (const button of document.querySelectorAll('[data-example]')) {
+    button.hidden = !demo.files[button.dataset.example];
     button.addEventListener('click',() => openFile(async () => JSON.stringify(demo.files[button.dataset.example])));
   }
 }

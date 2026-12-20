@@ -57,7 +57,8 @@
         <div id="g-contracts" role="tabpanel" aria-label="Contracts" hidden>${contracts.length ? `<ul class="contracts">${contracts.map(job => {
             const own = job.owner === UI.user.id;
             return `<li><button type="button" class="contract" data-go="/jobs/${esc(job.id)}">${own ? UI.avatar(p.avatar,p.alias) : UI.avatar("",job.client)}
-              <strong dir="auto">${esc(job.title)}</strong><span dir="auto">${own ? "You are the client" : esc(job.client)}</span><b>${stages[job.stage]}</b></button></li>`;
+              <strong dir="auto">${esc(job.title)}</strong><span dir="auto">${own ? "You are the client" : esc(job.client)}</span><b>${stages[job.stage]}</b></button>${job.stage === "accepted" ?
+                `<button type="button" class="plain" data-go="/jobs/${esc(job.id)}#wallet">${own ? "Pay in Zingo" : "Check payment in Zingo"}</button>` : ""}</li>`;
           }).join("")}</ul><p class="soft">Only you and the other person see these. Accepted work says nothing about payment. Check that in Zingo.</p>`
           : `<div class="empty"><h2>No contracts yet</h2><p>Jobs you are hired for, and jobs you hired someone for, appear here.</p>${action("jobs","Find work","secondary")}</div>`}</div>
         ${given}

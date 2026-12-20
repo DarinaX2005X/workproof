@@ -30,13 +30,22 @@
         <div id="examples" hidden>
           <p>No file yet? Try one from the demo.</p>
           <div class="actions">
-            <button type="button" class="secondary" data-example="good">A file with three jobs</button>
-            <button type="button" class="secondary" data-example="changed">The same file with one line changed</button>
-            <button type="button" class="secondary" data-example="old">A file saved before the client withdrew</button>
+            <button type="button" class="secondary" data-example="two">Two jobs for one client</button>
+            <button type="button" class="secondary" data-example="stages">Two stages of one job</button>
+            <button type="button" class="secondary" data-example="changed">Two jobs, one line changed</button>
+            <button type="button" class="secondary" data-example="old">A confirmation withdrawn later</button>
           </div>
         </div>
       </section>
       <section id="answer" hidden aria-live="polite" tabindex="-1"></section>
+      <section id="meaning" hidden>
+        <h2>What this answer rests on</h2>
+        <dl>
+          <div><dt>What the client signed</dt><dd>The title, kind of work and period of each job, and that they accepted it. Every confirmation has its own signature. The client also marks whether it is a new job or a stage of one.</dd></div>
+          <div><dt>What only the wallets can check</dt><dd>Whether the amount and the payment label match the agreed terms. Each side sees that in its own Zingo wallet. The answer is not in this file, and Workproof does not know it.</dd></div>
+          <div><dt>What you cannot learn here</dt><dd>The fee, the addresses, the messages, whether anyone paid, and who these people are in real life. The freelancer can also leave jobs out.</dd></div>
+        </dl>
+      </section>
       <section id="ask" class="panel">
         <h2>Is it really them sending it?</h2>
         <p>Anyone can forward a file. Send the freelancer a request, and the file they make for it can only come from the person who holds the confirmations. It works once, for 15 minutes.</p>

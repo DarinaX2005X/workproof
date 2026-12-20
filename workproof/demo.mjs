@@ -90,9 +90,25 @@ async function seed(origin, demo) {
     const route = await post(job,30 + index * 12);
     for (const [handle,[amount,message]] of Object.entries(job.apply)) await accounts[handle].api(route + '/apply',{amount,message});
   }
-  demo.files.good = await share(await accounts.mika.api('confirmations'));
-  demo.files.changed = structuredClone(demo.files.good);
+  const mika = await accounts.mika.api('confirmations');
+  demo.files.two = await share(only(mika,people.fennel.alias));
+  demo.files.stages = await stagesOfOneJob();
+  demo.files.changed = structuredClone(demo.files.two);
   demo.files.changed.presentation.records[0].payload.title = 'Complete rebrand and art direction';
+}
+// The story of one client who came back, without Mika's other client.
+function only({confirmations,clients}, label) {
+  return {confirmations:confirmations.filter(c => c.record.payload.label === label),clients:clients.filter(c => c.pin.label === label)};
+}
+// One commission, confirmed in two parts by a client outside this marketplace.
+async function stagesOfOneJob() {
+  const vault = await createIssuer({issuer:randomBytes(16).toString('base64url'),label:'Lantern Books'});
+  const holder = await createHolder({issuer:vault.pins()[0].issuer});
+  const stage = (title,period,sameAs) => vault.issue({title,work:'Book illustration',period,confirmed:true,paid:false,sameAs,contact:holder.contact(),
+    accepted:{kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:'Workproof job',amountZat:'30000000',memo:'WP1:' + randomBytes(16).toString('hex')}});
+  const first = await stage('Sketches for a hedgerow guide','September 2026');
+  const second = await stage('Final plates for a hedgerow guide','October 2026',first.payload.issuance);
+  return share({confirmations:[{record:second},{record:first}],clients:[{status:(await vault.snapshot())[0],pin:vault.pins()[0]}]});
 }
 async function share({confirmations,clients}) {
   return makeShare(await present(confirmations.map(c => c.record)),clients.map(c => c.status),clients.map(c => c.pin));

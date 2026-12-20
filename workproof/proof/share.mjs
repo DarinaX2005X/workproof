@@ -183,10 +183,12 @@ export function explain({clients,findings,control,reason}) {
   const separate = new Set(names.map(c => c.issuer)).size;
   for (const client of names) {
     const again = client.jobs > 1 ? ' for the same freelancer. This is repeat work for one client' : '';
-    const jobs = count(client.jobs,client.jobs > 1 ? 'separate job' : 'job');
+    const signed = client.items.filter(stands).length;
+    const jobs = count(client.jobs,client.jobs > 1 ? 'separate job' : 'job') + (client.jobs === 1 && signed > 1 ? ` in ${signed} stages` : '');
     lines.push(client.trust === 'unchecked' ?
       `Someone using the name ${client.label} signed ${jobs}${again}. You have not checked who that is.` :
       `${client.label} confirmed ${jobs}${again}.`);
+    if (signed > client.jobs) lines.push('Stages of one job count once, because the client signed them under the same job.');
   }
   const twice = pick => names.some((a,i) => names.some((b,j) => j > i && a.issuer === b.issuer && pick(a) !== pick(b)));
   if (twice(c => c.keyVersion)) lines.push('One client signed with two keys. Only the client can tell you that both are theirs.');

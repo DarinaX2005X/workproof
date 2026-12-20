@@ -342,7 +342,7 @@
         : `<details class="version"><summary>${head}<span class="soft">${e(label)}${submitted ? ' · ' + e(submitted) : ''}</span></summary>${body}</details>`;
     }).join('');
     let actions = '';
-    if (accepted) actions = room.panel + UI.settlement(job,room);
+    if (accepted) actions = UI.facts(room) + room.panel + UI.settlement(job,room);
     else if (room.stage === 'submitted' && client) {
       actions = `<div class="step-card"><details class="rm-accept"><summary>Accept version ${e(latest?.number)}</summary>
         ${form('accept', hint('Accepting version ' + e(latest?.number) + ' closes review and opens the payment step. No funds move here.') +

@@ -208,9 +208,20 @@ async function beforeDelivery(form, job) {
 const tone = label => Look.hue(UI.me.profile?.alias === label ? {avatar:UI.me.profile.avatar,name:label} : {name:label});
 const statement = r => `<blockquote class="cw-words field hue-${tone(r.label)}">${words(r)}
   <p>“${e(r.statement)}”, signed by <b dir="auto">${e(r.label)}</b> on ${day(r.issuedAt)}</p></blockquote>`;
+// The third fact in the room, in the words the next client will read.
+function signedFact(c, found, client, partner) {
+  if (!found) return {ok:false,title:'No signed confirmation yet',
+    note:client ? 'You can sign a short public statement about this job below.' : e(partner) + ' can sign a short public statement about this job. You can then show it to the next client.'};
+  const who = client ? 'You' : e(partner);
+  if (found.status === 'active') return {ok:true,title:'Signature valid, confirmation current',
+    note:who + ' signed this job as done. The next client can check that without an account, and sees no amount.'};
+  if (found.status === 'stale') return {ok:true,title:'Signature valid, no withdrawal known',note:`Last word from the client on ${day(found.asOf)}. They can renew it.`};
+  if (['revoked','superseded'].includes(found.status)) return {ok:false,title:'Signature valid, confirmation withdrawn',note:who + ' took it back, and anyone who asks for the newest status sees that.'};
+  return {ok:false,title:'The confirmation does not count',note:e(verdict(found))};
+}
 const panel = (title,body) => `<section class="cw-panel step-card"><h2>${title}</h2>${body}</section>`;
 
-async function clientRoom({job,room}, partner) {
+async function clientRoom({job,room}, partner, found) {
   const c = room.confirmation, name = e(partner);
   if (!c.contact) return panel('Confirm this job for ' + name,
     `<p>${name} has not set up confirmed work yet. Ask them in the chat to open this page and do it. Then you can confirm the job here.</p>`);
@@ -227,7 +238,6 @@ async function clientRoom({job,room}, partner) {
         ${hint(`Your private job title “${e(job.title)}” is not filled in. Leave out anything confidential.`)}
         <p role="alert"></p>${submit('Review the exact words')}</form>`);
   }
-  const [found] = await check({confirmations:[{record:c.record}],clients:[c.client]});
   return panel('You confirmed this job',`${statement(c.record.payload)}
     <p>${c.state === 'accepted' ? name + ' accepted it and decides where to show it.' : 'Waiting for ' + name + ' to accept it.'}</p>
     ${stands(found) ? '' : `<p role="alert">${e(verdict(found))}</p>`}
@@ -265,7 +275,7 @@ async function custody(client) {
     ${button('backup-client','Download encrypted backup','secondary')}</details>`;
 }
 
-async function freelancerRoom({job,room}) {
+async function freelancerRoom({job,room}, found) {
   const c = room.confirmation, name = e(job.client);
   if (!c.contact) return panel(`Let ${name} confirm this job`,`<p>They can sign a short public statement about the finished work. You can then show it to your next client.</p>
       <form class="jb-form" data-cw-form="contact">${passphrase(await firstTime(),'freelancer')}<p role="alert"></p>${submit('Ask for a confirmation')}</form>`);
@@ -276,7 +286,6 @@ async function freelancerRoom({job,room}) {
       ${passphrase(true,'freelancer',true)}<p role="alert"></p>${submit('Use a new key','secondary')}</form></details>`;
   if (c.state === 'withdrawn') return panel('Confirmation withdrawn',`${statement(c.record.payload)}
     <p>The client took this confirmation back. It no longer counts as confirmed work, and people who check it will see that.</p>`);
-  const [found] = await check({confirmations:[{record:c.record}],clients:[c.client]});
   if (!stands(found)) return panel('Client confirmation',`${words(c.record.payload)}<p role="alert">${e(verdict(found))}</p>`);
   if (c.state === 'accepted') return panel('Client confirmation',`${statement(c.record.payload)}
     <p>This is in your confirmed work. ${c.shown ? 'It is shown on your profile and to clients you apply to.' : 'Only you can see it.'}</p>
@@ -287,9 +296,15 @@ async function freelancerRoom({job,room}) {
       ${button('accept','Accept and keep private','secondary',`data-slot="${e(c.record.payload.slot)}"`)}</div><p role="alert"></p>`);
 }
 async function room(data, partner) {
-  const client = !!data.room.client, {stage} = data.room;
+  const client = data.room.client === UI.user.id, {stage} = data.room;
+  data.room.signed = {ok:false,title:'The confirmation could not be checked',note:'This browser could not check the signature.'};
   if (stage !== 'accepted' && (client || stage !== 'submitted')) return '';
-  try { return await (client ? clientRoom(data,partner) : freelancerRoom(data)); }
+  try {
+    const c = data.room.confirmation;
+    const [found] = c.record ? await check({confirmations:[{record:c.record}],clients:[c.client]}) : [];
+    data.room.signed = signedFact(c,found,client,partner);
+    return await (client ? clientRoom(data,partner,found) : freelancerRoom(data,found));
+  }
   catch (error) { return panel('Client confirmation',`<p role="alert">${e(error.message)}</p>`); }
 }
 
@@ -310,7 +325,8 @@ async function ownSections() {
   const kept = findings.filter(f => f.state === 'accepted');
   const toggle = item => `<label class="cw-option"><input type="checkbox" data-cw-show="${e(item.job)}" ${item.shown ? 'checked' : ''}>
     <span>Show on my profile<small>${UI.me.profile.visible ? 'Signed-in members can see it, and so can clients you apply to.' : 'Your profile is private, so only clients you apply to can see it.'}</small></span></label>
-    <button type="button" class="plain" data-go="/jobs/${e(item.job)}">Open the job</button>`;
+    <button type="button" class="plain" data-go="/jobs/${e(item.job)}">Open the job</button>
+    <button type="button" class="plain" data-go="/jobs/${e(item.job)}#wallet">Check the payment in Zingo</button>`;
   return {work:`<section class="cw-section" id="confirmed-work">
     <div class="cw-head"><h2>Confirmed by clients</h2>
       ${kept.some(shareable) ? button('share','Share outside Workproof','primary') : ''}</div>

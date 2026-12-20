@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { startDemo } from '../demo.mjs';
 import { explain, reviewShare } from '../proof/share.mjs';
 import { jobs, open, projects } from '../demo/content.mjs';
@@ -19,9 +20,29 @@ test('the demo starts with real signatures, long texts and one case of each kind
       .map(async id => (await (await fetch(origin + '/api/clients/' + id)).json()).client));
     return explain(await reviewShare(file,{listed:clients.map(c => c.pin),statuses:clients.map(c => c.status)}));
   };
-  assert.equal((await ask(demo.files.good)).headline,'3 jobs confirmed by 2 clients');
+  const two = await ask(demo.files.two);
+  assert.equal(two.headline,'2 jobs confirmed by Fennel Press');
+  assert.match(two.lines.join(' '),/2 separate jobs for the same freelancer/);
+  // A client outside this marketplace, so its key can only come from the file.
+  const stages = explain(await reviewShare(demo.files.stages));
+  assert.match(stages.lines.join(' '),/signed 1 job in 2 stages\./);
+  assert.doesNotMatch(stages.lines.join(' '),/repeat work|separate jobs/);
   assert.equal((await ask(demo.files.changed)).headline,'Do not rely on this file');
   assert.equal((await ask(demo.files.old)).headline,'Withdrawn by the client');
+  // Nothing about the payment or the private room may travel with a file.
+  const allowed = 'engagement expiresAt holder issuance issuedAt issuer keyVersion label list milestone network period slot statement title type v work';
+  const rooms = new DatabaseSync(join(dir,'workproof.sqlite'),{readOnly:true});
+  const secrets = rooms.prepare('SELECT r.locator,j.title,r.zats FROM market_rooms r JOIN market_jobs j ON j.id=r.job').all();
+  rooms.close();
+  assert.ok(secrets.length >= 6);
+  for (const [name,file] of Object.entries(demo.files)) {
+    const raw = JSON.stringify(file);
+    assert.doesNotMatch(raw,/WP1:|utest1|\.zcash|amount|zat|memo|txid|address|locator|payment|\bZEC\b|\bTAZ\b/i,name);
+    for (const {payload} of file.presentation.records) assert.equal(Object.keys(payload).sort().join(' '),allowed,name);
+    for (const {locator,title,zats} of secrets) {
+      assert.ok(!raw.includes(locator) && !raw.includes(title) && !raw.includes(String(zats)),name + ' ' + title);
+    }
+  }
   assert.equal(demo.accounts.length,6);
   assert.ok(demo.accounts.some(a => a.avatar.startsWith('data:image/jpeg')));
   const words = value => value.split(/\s+/).length;

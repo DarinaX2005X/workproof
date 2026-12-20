@@ -68,6 +68,16 @@
     if(back?.uid===UI.user.id && back.path===location.pathname)Jobs.restore(back.drafts);
     void Confirmations.remind().catch(()=>{});
   }
+  // Three facts, each known in a different place. This page never merges them.
+  function facts(room){
+    const row=(name,title,note,more='')=>'<li>'+icon(name)+'<div><strong>'+title+'</strong><p>'+note+'</p>'+more+'</div></li>';
+    const {ok,title,note}=room.signed;
+    return `<section class="facts step-card"><h2>Three separate checks</h2><ul>
+      ${row('check','Client accepted the work','Version '+esc(room.versions?.at(-1)?.number??1)+' was accepted in this room.')}
+      ${row('lock','Amount and payment label','Only your Zingo wallet can compare them with the terms. The answer stays there, and Workproof does not know it.',
+        '<button type="button" class="plain" data-scroll="wallet">Go to the wallet steps</button>')}
+      ${row(ok?'check':'info',title,note)}</ul></section>`;
+  }
   function settlement(job,room){
     const name=String(room.paymentName||'').replace(/\.zcash$/,'');
     const [whole,fraction='']=room.amount.split('.');
@@ -81,13 +91,27 @@
       return '<p role="alert">This fee is larger than all ZEC in existence, so Zingo cannot open it. No payment file was created.</p>';
     }
     fileBundle={id:job.id,claim:{...terms,kind:'workproof.acceptance.v1',accepted:true},request:canRequest?{...terms,kind:'workproof.request.v1',name}:null};
-    return `<section class="payment step-card">
+    const choose='press “Choose a Workproof JSON file”';
+    const steps=list=>'<ol class="path">'+list.map(([text,more=''])=>'<li><div><p>'+text+'</p>'+more+'</div></li>').join('')+'</ol>';
+    const save=(what,label,cls)=>`<button type="button" class="${cls}" data-export="${what}">${icon('download')}${label}</button>`;
+    const guide=canRequest?steps([
+        ['Save the payment request for <b>'+esc(room.paymentName)+'</b> on this computer.',save('request','Save payment request','primary')],
+        ['In Zingo PC, open <b>History</b> and then <b>Workproof · Review a testnet request</b>.'],
+        ['There, '+choose+' and pick <b>workproof-request.json</b>.'],
+        ['Compare the name and address with the freelancer, then <b>Continue to Send</b>. Zingo looks the name up again when you send, and stops if it now leads to another address.']
+      ]):client?'<p>'+(room.paymentNext?'Answer the new payment name further down first. Then you can save a payment request.':'You can save a payment request once the freelancer adds a payment name further down and you agree to it.')+'</p>'
+      :steps([
+        ['Save the accepted terms on this computer.',save('claim','Save accepted terms','primary')],
+        ['In Zingo PC, open <b>History</b> and then the incoming transfer for this job.'],
+        ['Open <b>Workproof · Compare accepted work</b>, '+choose+' and pick <b>workproof-accepted-terms.json</b>.'],
+        ['Read the answer. Zingo says <b>Amount and payment label match the terms</b>, or shows what it expected and what arrived.']
+      ]);
+    return `<section class="payment step-card" id="wallet" tabindex="-1">
       <h2>${client?'Pay in Zingo':'Check the payment in Zingo'}</h2>
-      <p>${client?'Save the request, open it in Zingo and check the name before you approve it there. This version uses the Zcash test network, so send only test funds.':'Match the incoming shielded payment in Zingo with the accepted terms. This version uses the Zcash test network.'}</p>
-      ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p>`:client?'<p>'+(room.paymentNext?'Answer the new payment name further down first. Then you can save a payment request.':'You can save a payment request once the freelancer adds a payment name further down and you agree to it.')+'</p>':''}
-      <div class="step">${canRequest?`<button type="button" class="primary" data-export="request">${icon('download')}Save payment request</button>`:''}<button type="button" class="secondary" data-export="claim">Save accepted terms</button></div>
-      <p class="soft">${client?'In Zingo testnet History, review the request against your independently agreed destination.':'Open the incoming transfer in Zingo testnet History and compare the accepted terms.'} These private files contain the fee and job reference. No payment is automatic.</p>
-      <p class="soft">Payment and the client’s confirmation are separate. One does not prove the other.</p>
+      ${guide}
+      <p class="soft">This version uses the Zcash test network, where Zingo writes amounts in TAZ. The file holds the fee and the payment label, so keep it private.</p>
+      ${client?`<details><summary>Keep a copy of the accepted terms</summary><p>The freelancer compares this file with the payment that arrives.</p>${save('claim','Save accepted terms','secondary')}</details>`
+        :`<details><summary>See Zingo refuse a wrong amount</summary><p>After you choose the file, its text appears in the box below the button. Raise <b>amountZat</b> by one, and Zingo shows both amounts. Choose the file again and the check passes.</p></details>`}
     </section>`;
   }
   // A page that opens with someone's colour carries it up into the header.
@@ -158,13 +182,18 @@
           list?.focus({preventScroll:true});
           list?.scrollIntoView({block:'start'});
         }
+        if(location.hash==='#wallet' && section==='jobs' && !beforeMount){
+          const steps=document.getElementById('wallet');
+          steps?.focus({preventScroll:true});
+          steps?.scrollIntoView({block:'start'});
+        }
         document.title=($('#work h1')?.textContent||'My profile')+' · Workproof';
       }
     }catch(error){
       if(ref===revision)mount('<section class="page empty"><h1>Couldn’t open this page</h1><p>'+esc(error.message)+'</p><button class="secondary" data-go="/profile">My profile</button></section>');
     }
   }
-  window.UI={icon,avatar,esc,modal,close,toast,api,go,render,mount,mark,refreshMe,settlement,
+  window.UI={icon,avatar,esc,modal,close,toast,api,go,render,mount,mark,refreshMe,settlement,facts,
     editAvatar:()=>Identity.portrait(),editProfile:()=>Identity.edit(),user:null,me:null};
   document.addEventListener('click',async event=>{
     const btn=event.target.closest('button');
@@ -185,7 +214,7 @@
     if(btn.dataset.export && fileBundle?.[btn.dataset.export] && btn.closest('[data-jb-id]')?.dataset.jbId===fileBundle.id){
       const link=document.createElement('a');
       link.href=URL.createObjectURL(new Blob([JSON.stringify(fileBundle[btn.dataset.export],null,2)],{type:'application/json'}));
-      link.download='workproof-'+btn.dataset.export+'.json';link.click();
+      link.download='workproof-'+(btn.dataset.export==='claim'?'accepted-terms':'request')+'.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),1000);
     }
   });
