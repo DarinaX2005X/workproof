@@ -3,18 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<title>Workproof</title>
+<title>Workproof, a freelance marketplace paid in shielded Zcash</title>
+<meta name="description" content="Clients post jobs and choose people by work that earlier clients confirmed. Freelancers use a pseudonym and get paid in shielded Zcash.">
 <link rel="icon" href="/art/mark.svg">
+<link rel="preload" href="/fonts/commissioner-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/identity.css">
-<link rel="stylesheet" href="/gallery.css">
-<link rel="stylesheet" href="/projecteditor.css">
-<link rel="stylesheet" href="/jobs.css">
-<link rel="stylesheet" href="/people.css">
 <link rel="stylesheet" href="/controls.css">
-<link rel="stylesheet" href="/discovery.css">
-<link rel="stylesheet" href="/hiring.css">
-<link rel="stylesheet" href="/room.css">
+<link rel="stylesheet" href="/screens.css">
+<script defer src="/look.js"></script>
+<script defer src="/landing.js"></script>
 <script defer src="/identity.js"></script>
 <script defer src="/projecteditor.js"></script>
 <script defer src="/gallery.js"></script>
@@ -24,17 +21,29 @@
 <script defer src="/app.js"></script>
 </head>
 <body>
-<header class="mast"><div class="width">
-<a class="brand" href="/"><img src="/art/mark.svg" alt="">Workproof</a>
-<nav aria-label="Marketplace" hidden>
-<button data-go="/profile">My profile</button>
-<button data-go="/jobs">Find work</button>
-<button data-go="/people">Find talent</button>
-<button data-go="/post">Post a job</button>
+<header class="mast">
+<a class="brand" href="/"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M0 5L9 10 13 31H8ZM36 5L27 10 23 31H28ZM12.8 21L18 10 23.2 21 21.3 30 18 22 14.7 30Z"/></svg><span>Workproof</span></a>
+<nav id="market" aria-label="Marketplace" hidden>
+<button type="button" data-go="/profile">My profile</button>
+<button type="button" data-go="/jobs">Find work</button>
+<button type="button" data-go="/people">Find people</button>
+<button type="button" data-go="/post">Post a job</button>
 </nav>
-<div class="review-tools"><a href="/proof/check/">Check work</a><button hidden id="logout">Sign out</button></div>
-</div></header>
-<main class="width" id="work" tabindex="-1"></main>
+<nav id="tour" aria-label="About Workproof" hidden>
+<button type="button" data-scroll="for-clients">For clients</button>
+<button type="button" data-scroll="for-freelancers">For freelancers</button>
+<button type="button" data-scroll="payment">Payment</button>
+</nav>
+<div class="mast-end"><a class="plain" href="/proof/check/">Check work</a>
+<button type="button" class="secondary" id="signin" data-go="/?login" hidden>Sign in</button>
+<button type="button" class="me" popovertarget="account" aria-label="Your account" hidden></button></div>
+</header>
+<div id="account" class="menu" popover><strong dir="auto"></strong>
+<button type="button" data-account="edit">Edit profile</button>
+<button type="button" data-account="picture">Change picture</button>
+<button type="button" id="logout">Sign out</button></div>
+<main id="work" tabindex="-1"></main>
+<nav class="dock" aria-label="Marketplace" hidden></nav>
 <dialog id="sheet" aria-labelledby="dialog-heading"></dialog>
 <div role="status" id="feedback"></div>
 </body>

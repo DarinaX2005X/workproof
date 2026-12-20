@@ -230,7 +230,7 @@ async function check() {
     box.hidden = false;
     add(box,"p","Download fictional examples only. These keys cannot establish a real issuer.");
     for (const [name,data] of Object.entries(bundle)) {
-      add(box,"button","Save " + name).onclick = () => save("sample-"+name,data);
+      add(box,"button","Save " + name,"secondary").onclick = () => save("sample-"+name,data);
     }
   }
 }

@@ -6,7 +6,7 @@ import {checkAll, clientCode, explain, groupWork, makeShare, moneyIn, proven, re
 
 const e = value => UI.esc(String(value ?? ''));
 const day = ms => new Date(ms).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
-const hint = text => `<p class="jb-hint">${text}</p>`;
+const hint = text => `<p class="soft">${text}</p>`;
 const submit = (label,cls = 'primary') => `<button type="submit" class="${cls}">${label}</button>`;
 const button = (action,label,cls = 'plain',extra = '') => `<button type="button" class="${cls}" data-cw="${action}" ${extra}>${label}</button>`;
 const url = job => '/api/jobs/' + encodeURIComponent(job);
@@ -95,10 +95,14 @@ function summary(group) {
 }
 // Names come only from records whose signature was checked. Anything else is
 // listed apart, without the name it claims.
-async function groups(findings, clients, controls = () => '') {
-  const row = item => `<li class="cw-item" data-status="${e(item.status)}">${words(item.record)}
-    <p class="cw-verdict">${UI.icon(stands(item) ? 'check' : 'alert')} ${e(verdict(item))}</p>
-    ${moneyIn(item.record) ? hint('The payment is mentioned in the client’s own words. Workproof has not checked any payment.') : ''}${controls(item)}</li>`;
+async function groups(findings, clients, controls = () => '', size = '') {
+  const row = item => {
+    const r = item.record, counts = stands(item), gone = ['revoked','superseded'].includes(item.status);
+    return `<li class="cw-item ${counts ? '' : 'is-off on-ground'} ${gone ? 'is-withdrawn' : ''}" data-status="${e(item.status)}"><strong dir="auto">${e(r.title)}</strong>
+    <span><bdi>${e(r.work)}</bdi><time>${e(r.period)}</time></span>
+    <p class="cw-verdict">${UI.icon(counts ? 'check' : 'alert')}<span>${e(verdict(item))}</span></p>
+    ${moneyIn(r) ? hint('The payment is mentioned in the client’s own words. Workproof has not checked any payment.') : ''}${controls(item)}</li>`;
+  };
   const all = groupWork(findings);
   const parts = await Promise.all(all.map(async group => {
     const client = clients.find(c => c.pin.issuer === group.issuer && c.pin.keyVersion === group.keyVersion);
@@ -106,37 +110,35 @@ async function groups(findings, clients, controls = () => '') {
     const apart = !twin ? '' : twin.keyVersion !== group.keyVersion ?
       `<p>${e(group.label)} signed these with ${group.keyVersion > twin.keyVersion ? 'a newer' : 'an earlier'} key. Workproof lists both keys for one account. Only the client can tell you that both are theirs.</p>` :
       '<p>These were signed for another key of this freelancer, so they are counted apart.</p>';
-    return `<section class="cw-client" data-jobs="${group.jobs}">
-      <h3 dir="auto">${e(group.label)}</h3>
+    return Look.client({name:group.label,count:group.jobs,rows:group.items.map(row),size:'cw-client ' + size,attributes:`data-jobs="${group.jobs}"`,
+      foot:`<p>${summary(group)} Last word from the client: ${day(client.status.payload.issuedAt)}.</p>${apart}
       <p class="cw-caveat">Nobody checked who runs this client account.</p>
-      ${hint(summary(group) + ' Last word from the client: ' + day(client.status.payload.issuedAt) + '.')}${apart}
-      <ul class="cw-list">${group.items.map(row).join('')}</ul>
       <details><summary>Check who ${e(group.label)} is</summary>
         <p>If it matters to you, contact the client yourself and ask them to read you their client code. It should be</p>
-        <p><code>${await clientCode(client.pin)}</code></p></details>
-    </section>`;
+        <p><code>${await clientCode(client.pin)}</code></p></details>`});
   }));
   const rest = findings.filter(f => !proven(f));
-  if (rest.length) parts.push(`<section class="cw-client"><h3>Not confirmed</h3>
-    ${hint('These claim to come from a client, but the signature does not check out.')}<ul class="cw-list">${rest.map(row).join('')}</ul></section>`);
-  return parts.join('');
+  if (rest.length) parts.push(Look.client({name:'Not confirmed',note:'The signature does not check out',rows:rest.map(row),size:'cw-client ' + size,
+    foot:'<p>These claim to come from a client. Do not count them.</p>'}));
+  const few = 3;
+  return `<div class="clients">${parts.slice(0,few).join('')}</div>${parts.length > few ? `<details class="clients-rest"><summary>${parts.length - few} more</summary><div class="clients">${parts.slice(few).join('')}</div></details>` : ''}`;
 }
-const scope = hint('Your browser checked these signatures. The first time you see a client, you rely on this marketplace for which key is theirs. Your browser then remembers the key and warns you if it changes. A confirmation is about the work. It is not evidence that anyone paid.');
+const scope = '<details class="cw-scope"><summary>How this was checked</summary>' + hint('Your browser checked these signatures. The first time you see a client, you rely on this marketplace for which key is theirs. Your browser then remembers the key and warns you if it changes. A confirmation is about the work. It is not evidence that anyone paid.') + '</details>';
 
-async function shownList(bundle, empty) {
+async function shownList(bundle, empty, size) {
   try {
     const findings = await check(bundle);
-    return findings.length ? await groups(findings,bundle.clients) + scope : hint(empty);
+    return findings.length ? await groups(findings,bundle.clients,undefined,size) + scope : hint(empty);
   } catch {
     return '<p role="alert">These confirmations could not be checked in this browser, so they are not shown.</p>';
   }
 }
 async function person(id) {
   const list = await shownList(await UI.api('/api/people/' + encodeURIComponent(id) + '/confirmations'),'No confirmed work is shown on this profile.');
-  return `<section class="cw-section"><div class="g-tabs"><h2>Confirmed work</h2></div>${list}</section>`;
+  return `<section class="cw-section"><h2>Confirmed by clients</h2>${list}</section>`;
 }
 async function applicant(bundle) {
-  return `<section class="cw-section"><h4>Confirmed work</h4>${await shownList(bundle,'None shown.')}</section>`;
+  return `<section class="cw-section"><h4>Confirmed by clients</h4>${await shownList(bundle,'No confirmed work shown.','is-small')}</section>`;
 }
 
 /* Keys. The encrypted vaults live on the server and in the person's backup. */
@@ -202,9 +204,9 @@ async function beforeDelivery(form, job) {
   fields.remove();
 }
 
-const statement = r => `<blockquote class="cw-words">${words(r)}
+const statement = r => `<blockquote class="cw-words field hue-${Look.hue({name:r.label})}">${words(r)}
   <p>“${e(r.statement)}”, signed by <b dir="auto">${e(r.label)}</b> on ${day(r.issuedAt)}</p></blockquote>`;
-const panel = (title,body) => `<section class="payment cw-panel"><h3>${title}</h3>${body}</section>`;
+const panel = (title,body) => `<section class="cw-panel step-card"><h2>${title}</h2>${body}</section>`;
 
 async function clientRoom({job,room}, partner) {
   const c = room.confirmation, name = e(partner);
@@ -249,7 +251,7 @@ function review(job, room, draft, partner, again) {
       ${sameTitle ? '' : `<li>the job title “${e(job.title)}”</li>`}<li>the brief, messages, deliveries and feedback</li></ul>
     <form class="jb-form" data-cw-form="sign">
       ${money ? `<p role="note"><b>Your words mention money (“${e(money)}”).</b> A confirmation is about the work and is not proof of payment. Change the words if they say that something was paid.</p>
-        <label class="id-option"><input type="checkbox" data-cw-money><span>They describe the work itself, such as designing a payment page</span></label>` : ''}
+        <label class="cw-option"><input type="checkbox" data-cw-money><span>They describe the work itself, such as designing a payment page</span></label>` : ''}
       ${passphrase(!room.confirmation.client,'client')}
       <p role="alert"></p>${submit('Sign and send to ' + e(partner))}${button('edit','Change the words')}</form>`);
 }
@@ -295,7 +297,7 @@ let mine;
 async function own() {
   try { return await ownSections(); }
   catch (error) {
-    return `<section class="cw-section"><h2>Confirmed work</h2><p role="alert">This part could not be opened. ${e(error.message)}</p></section>`;
+    return {given:'',work:`<section class="cw-section"><h2>Confirmed by clients</h2><p role="alert">This part could not be opened. ${e(error.message)}</p></section>`};
   }
 }
 async function ownSections() {
@@ -304,19 +306,18 @@ async function ownSections() {
   mine = {...data,findings};
   const waiting = findings.filter(f => f.state === 'offered' && stands(f));
   const kept = findings.filter(f => f.state === 'accepted');
-  const toggle = item => `<label class="id-option"><input type="checkbox" data-cw-show="${e(item.job)}" ${item.shown ? 'checked' : ''}>
+  const toggle = item => `<label class="cw-option"><input type="checkbox" data-cw-show="${e(item.job)}" ${item.shown ? 'checked' : ''}>
     <span>Show on my profile<small>${UI.me.profile.visible ? 'Signed-in members can see it, and so can clients you apply to.' : 'Your profile is private, so only clients you apply to can see it.'}</small></span></label>
     <button type="button" class="plain" data-go="/jobs/${e(item.job)}">Open the job</button>`;
-  return `<section class="cw-section" id="confirmed-work">
-    <div class="g-tabs"><div><h2>Confirmed work</h2></div>
-      ${kept.some(shareable) ? button('share','Share outside Workproof','secondary') : ''}</div>
-    ${waiting.map(f => `<p class="cw-waiting"><b dir="auto">${e(f.record.label)}</b> confirmed “${e(f.record.title)}”.
-      <button type="button" class="primary" data-go="/jobs/${e(f.job)}">Read and accept</button></p>`).join('')}
+  return {work:`<section class="cw-section" id="confirmed-work">
+    <div class="cw-head"><h2>Confirmed by clients</h2>
+      ${kept.some(shareable) ? button('share','Share outside Workproof','primary') : ''}</div>
+    ${waiting.map(f => `<div class="cw-waiting"><p><b dir="auto">${e(f.record.label)}</b> confirmed “${e(f.record.title)}”.</p>
+      <button type="button" class="primary" data-go="/jobs/${e(f.job)}">Read and accept</button></div>`).join('')}
     ${kept.length ? await groups(kept,data.clients,toggle) + scope :
       hint('When a client accepts your work, they can confirm it in their own words. You cannot edit confirmations, and they stay separate from your portfolio.')}
     ${data.keys.length ? button('backup-own','Back up my confirmations') : ''}
-  </section>
-  ${signing ? await given(signing.client,signing.former) : ''}`;
+  </section>`,given:signing ? await given(signing.client,signing.former) : ''};
 }
 // A file travels alone, so it needs a list that has not run out.
 const shareable = f => f.status === 'active';
@@ -324,7 +325,7 @@ const shareable = f => f.status === 'active';
 async function given(client, former) {
   const {nextUpdate,entries} = client.status.payload, count = entries.filter(x => x.status === 'active').length;
   const over = nextUpdate <= Date.now();
-  return `<section class="cw-section"><h2>Confirmations you gave</h2>
+  return `<section class="cw-section cw-given"><h2>Confirmations you gave</h2>
     ${count ? `<p>${count === 1 ? '1 confirmation' : count + ' confirmations'} ${over ? 'stopped counting outside Workproof on' : 'count outside Workproof until'} ${day(nextUpdate)}. Renew to say they still stand.</p>
     ${button('renew','Renew for 30 days','secondary')}` : hint('You have withdrawn every confirmation you gave.')}
     ${former.length ? hint('Confirmations signed with a key you no longer use stay valid, but you cannot withdraw or renew them.') : ''}
@@ -342,7 +343,7 @@ async function remind() {
   const count = status?.entries.filter(x => x.status === 'active').length;
   if (!count || status.nextUpdate - Date.now() > 10 * 86400000 || document.querySelector('.cw-renew')) return;
   const note = document.createElement('aside');
-  note.className = 'cw-renew width';
+  note.className = 'cw-renew page';
   note.setAttribute('role','status');
   note.innerHTML = `<p>${count === 1 ? 'A confirmation you gave' : count + ' confirmations you gave'} ${status.nextUpdate <= Date.now() ? 'no longer count' : 'will stop counting'} outside Workproof ${status.nextUpdate <= Date.now() ? 'since' : 'on'} ${day(status.nextUpdate)}.</p>
     ${button('renew','Renew','primary')}${button('later','Later')}`;
@@ -354,7 +355,7 @@ function shareDialog() {
   const kept = mine.findings.filter(f => f.state === 'accepted' && proven(f));
   UI.modal('Share outside Workproof',`<p>Choose what to include. You get one file that anyone can check without an account.</p>
     <form class="jb-form" data-cw-form="share">
-      <fieldset><legend>Confirmations</legend>${kept.map(f => `<label class="id-option"><input type="checkbox" data-cw-pick="${e(f.job)}" ${shareable(f) ? '' : 'disabled'}>
+      <fieldset><legend>Confirmations</legend>${kept.map(f => `<label class="cw-option"><input type="checkbox" data-cw-pick="${e(f.job)}" ${shareable(f) ? '' : 'disabled'}>
         <span><b dir="auto">${e(f.record.title)}</b><small>${e(f.record.label)} · ${e(f.record.work)} · ${e(f.record.period)} · ${e(verdict(f))}${f.status === 'stale' ? ' Ask the client to renew it before you share it outside.' : ''}</small></span></label>`).join('')}</fieldset>
       <label>Their request, if they sent you one<textarea data-cw-request rows="3" placeholder="WPR1.…" spellcheck="false"></textarea></label>
       <p data-cw-audience role="status">${copyNote}</p>

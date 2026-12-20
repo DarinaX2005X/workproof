@@ -2,15 +2,15 @@
   "use strict";
   const presets = ["ari","linn","roan","mika","tai","noa"];
   const picker = () => `<div class="id-portraits">
-    <div class="id-faces" role="group" aria-label="Illustrated avatars">
+    <div class="id-faces" role="group" aria-label="Drawings">
       ${presets.map(id=>`<button type="button" data-face="${id}" aria-label="${id[0].toUpperCase()+id.slice(1)}">${UI.avatar(id)}</button>`).join("")}
     </div>
     <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
     <div class="id-upload">
-      <button type="button" class="plain" data-upload>${UI.icon("plus")} Choose photo</button>
+      <button type="button" class="secondary" data-upload>${UI.icon("plus")}Choose photo</button>
       <button type="button" class="plain" data-restore>Restore original</button>
     </div>
-    <p>PNG, JPEG or WebP up to 10 MB. A square crop will be saved with your profile without the original metadata.</p>
+    <p>PNG, JPEG or WebP up to 10 MB. A square from the middle is saved, without location or camera details. The colour of your page follows the picture.</p>
     <p role="status"></p>
   </div>`;
 
@@ -27,14 +27,14 @@
       const w = image.naturalWidth, h = image.naturalHeight, side = Math.min(w,h);
       if (!side) throw Error("size");
       const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 320;
+      canvas.width = canvas.height = 512;
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#f8f4e9";
-      ctx.fillRect(0,0,320,320);
+      ctx.fillRect(0,0,512,512);
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(image,(w-side)/2,(h-side)/2,side,side,0,0,320,320);
-      const url = canvas.toDataURL("image/jpeg",0.86);
-      if (url.length > 260000 || !url.startsWith("data:image/jpeg;base64,")) throw Error("encode");
+      ctx.drawImage(image,(w-side)/2,(h-side)/2,side,side,0,0,512,512);
+      const url = [0.86,0.7,0.5].map(q => canvas.toDataURL("image/jpeg",q)).find(v => v.length <= 260000) ?? "";
+      if ( !url.startsWith("data:image/jpeg;base64,")) throw Error("encode");
       return url;
     } finally { URL.revokeObjectURL(src); }
   }
@@ -51,7 +51,7 @@
       submit.disabled = false;
       restore.disabled = next === original;
       status.textContent = message;
-      find("[data-portrait]").innerHTML = UI.avatar(next);
+      find("[data-portrait]").innerHTML = UI.avatar(next,UI.me.profile?.alias);
       for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.face === next));
     }
     for (const button of buttons) button.onclick = ()=>select(button.dataset.face);
@@ -129,13 +129,13 @@
   function portrait() {
     const p = UI.me.profile;
     if (!p) return edit();
-    UI.modal("Change avatar",`<form class="id-portrait-form">
+    UI.modal("Change picture",`<form class="id-portrait-form">
       <div data-portrait></div>${picker()}
-      ${actions("Save avatar")}
+      ${actions("Save picture")}
     </form>`);
     const form = document.querySelector(".id-portrait-form");
     const chosen = bindPicker(form,p.avatar);
-    bindSave(form,()=>({...p,avatar:chosen()}),"Avatar updated");
+    bindSave(form,()=>({...p,avatar:chosen()}),"Picture updated");
   }
 
   function edit() {
@@ -147,21 +147,21 @@
         <div class="id-columns">
           <div>
             <div class="id-byline">
-              <button type="button" class="id-change" aria-expanded="false" aria-controls="id-choices" aria-label="Change avatar"><span data-portrait></span>Change</button>
-              <label class="id-field">Pseudonym<input name="alias" required maxlength="32" placeholder="Your alias" spellcheck="false"${p?.nameFixed?" readonly":""}></label>
+              <button type="button" class="id-change" aria-expanded="false" aria-controls="id-choices" aria-label="Change picture"><span data-portrait></span>Change</button>
+              <label>Pseudonym<input name="alias" required maxlength="32" placeholder="Your alias" spellcheck="false"${p?.nameFixed?" readonly":""}></label>
             </div>
             <p>${p?.nameFixed?"This name is fixed because your jobs and confirmations carry it. Use a separate account for another name.":"You can change this name until you first post a job or apply for one."}</p>
             <div id="id-choices" hidden>${picker()}</div>
-            <label class="id-field">Profession<input name="role" maxlength="80" placeholder="What you do"></label>
-            <label class="id-field">About you<textarea name="bio" rows="3" maxlength="800" placeholder="Describe the work you offer."></textarea></label>
-            <label class="id-field">Skills<input required name="skills" maxlength="622" placeholder="Separate skills with commas" aria-describedby="id-skill-hint"></label>
+            <label>Profession<input name="role" maxlength="80" placeholder="What you do"></label>
+            <label>About you<textarea name="bio" rows="6" maxlength="800" placeholder="Describe the work you offer."></textarea></label>
+            <label>Skills<input required name="skills" maxlength="622" placeholder="Separate skills with commas" aria-describedby="id-skill-hint"></label>
             <p id="id-skill-hint">Add up to 12 skills, each up to 50 characters.</p>
-            <label class="id-field">ZNS name (optional)<input name="zns" maxlength="100" placeholder="name.zcash" autocapitalize="none" spellcheck="false"></label>
+            <label>ZNS name (optional)<input name="zns" maxlength="100" placeholder="name.zcash" autocapitalize="none" spellcheck="false"></label>
             <p>Clients are asked to pay this name. Use lowercase letters and digits only, as Zingo does. Nobody checks that it is yours, so type it carefully.</p>
           </div>
           <div>
             <h3>Profile preview</h3>
-            <div class="id-proof" data-preview></div>
+            <div data-preview></div>
             <label class="id-option"><input type="checkbox" name="visible"${checked(p?.visible)}>
               <span>List my profile<small>Other members can find you and see your listed projects. When private, you can still share your profile by applying.</small></span>
             </label>
@@ -199,12 +199,12 @@
       f.showName.disabled = !d.zns;
       if(!d.zns) f.showName.checked = false;
       form.querySelector("[data-preview]").innerHTML = `
-        <div class="id-byline">${UI.avatar(d.avatar)}<div><strong>${e(d.alias || "Your alias")}</strong>${e(d.role)}
-          ${d.showName?"<small>"+e(d.zns)+"</small>":""}</div></div>
-        ${d.bio?`<p>${e(d.bio)}</p>`:""}
-        ${d.skills.length?`<div class="id-skills">${d.skills.map(e).join(" · ")}</div>`:""}
-        <p class="id-notice">${d.visible ? "Listed in search" : "Private profile"}</p>
-        ${d.visible && listed.length ? `<h4>Listed projects</h4><ul>${listed.map(item=>`<li>${e(item.title)}</li>`).join("")}</ul>`:""}`;
+        <div class="id-proof field hue-${Look.hue({avatar:d.avatar,name:d.alias})}">
+          <div class="id-byline">${UI.avatar(d.avatar,d.alias)}<div><strong dir="auto">${e(d.alias || "Your alias")}</strong><span dir="auto">${e(d.role)}</span>
+            ${d.showName?"<span>"+e(d.zns)+"</span>":""}</div></div>
+          ${d.bio?`<p dir="auto">${e(Look.brief(d.bio,220))}</p>`:""}
+          ${d.skills.length?`<ul class="skills">${d.skills.map(x=>"<li>"+e(x)+"</li>").join("")}</ul>`:""}
+          <p>${d.visible ? "Listed in search" : "Private profile"}${d.visible && listed.length ? ", with " + (listed.length === 1 ? "1 project" : listed.length + " projects") : ""}</p></div>`;
     }
     form.oninput = event=>{
       event.target.setCustomValidity("");

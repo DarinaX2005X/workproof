@@ -14,8 +14,11 @@
   const status = job => job.stage === 'open' && job.applied ? 'Applied' : phases[job.stage];
   const link = (url, label, cls = 'plain') =>
     `<button class="${cls}" type="button" data-jb-go="${e(url)}">${label}</button>`;
-  const hint = text => `<p class="jb-hint">${text}</p>`;
-  const copy = text => `<p class="jb-body" dir="auto">${e(text)}</p>`;
+  const hint = text => `<p class="soft">${text}</p>`;
+  const copy = text => `<div class="prose">${Look.prose(text)}</div>`;
+  // A posting carries only the client's name. Your own side has your picture.
+  const face = (job, cls) => job.owner && job.owner === UI.user.id ? UI.avatar(UI.me.profile?.avatar,job.client,cls) : UI.avatar('',job.client,cls);
+  const hueOf = job => Look.hue(job.owner && job.owner === UI.user.id ? {avatar:UI.me.profile?.avatar,name:job.client} : {name:job.client});
   const refresh = '<button class="plain" type="button" data-jb-refresh>Refresh</button>';
   const submit = (label, cls = 'primary') => `<button type="submit" class="${cls}">${label}</button>`;
   const form = (action, body) =>
@@ -35,16 +38,13 @@
     <button type="button" class="primary" data-jb-edit>Create profile</button>
   </div>`;
 
-  // The posting editor retains its compact list of the client's own jobs.
-  function row(job) {
-    return `<div class="posting-actions"><button type="button" class="jb-row" data-jb-go="${e(path(job.id))}">
-      <span><strong>${e(job.title)}</strong><small>${e(job.skill)} · Posted by you</small></span>
-      <span>${e(job.amount)} ZEC<small>Due ${e(when(job.due))}</small></span>
-      <span class="jb-status">${e(status(job))}</span>${UI.icon('chevron')}
-    </button><button class="plain" data-read-brief="${e(job.id)}" type="button" aria-label="View brief for ${e(job.title)}">View brief</button></div>`;
+  function posting(job) {
+    return `<li><button type="button" class="contract" data-jb-go="${e(path(job.id))}">${face(job)}
+      <strong dir="auto">${e(job.title)}</strong><span>${e(job.amount)} ZEC · due ${e(when(job.due))}</span><b>${e(status(job))}</b></button>
+      <button class="plain" data-read-brief="${e(job.id)}" type="button" aria-label="View brief for ${e(job.title)}">View brief</button></li>`;
   }
 
-  const groups = {open:'Open jobs', saved:'Saved', applied:'My applications', mine:'My postings'};
+  const groups = {open:'Open', saved:'Saved', applied:'Applied', mine:'Posted by me'};
   const sortLabels = {newest:'Newest first', high:'Highest budget', low:'Lowest budget', due:'Due soonest'};
   const defaults = {query:'', skill:'', minimum:'', sort:'newest'};
   const key = uid => 'workproof.saved.' + uid;
@@ -66,34 +66,26 @@
     return job.stage === 'open';
   }
 
-  function briefRow(job, words) {
-    const mine = job.owner === board.uid;
-    const saved = board.saved.has(job.id);
-    const action = saved ? 'Unsave ' : 'Save ';
-    const text = job.brief.replace(/\s+/g,' ');
-    const lower = text.toLowerCase();
-    const hits = words.map(w => lower.indexOf(w)).filter(i => i >= 0);
-    const start = hits.length ? Math.max(0, Math.min(...hits) - 42) : 0;
-    const excerpt = (start ? '…' : '') + text.slice(start, start + 215) + (text.length > start + 215 ? '…' : '');
-    return `<article class="jd-entry">
-      <button type="button" class="jd-brief" data-jb-go="${e(path(job.id))}">
-        <span class="jd-headline">${e(job.title)}</span>
-        <span class="jd-by"><b>${e(job.skill)}</b> · ${mine ? 'Posted by you' : e(job.client)}</span>
-        <span class="jd-excerpt">${e(excerpt)}</span>
-        <span class="jd-terms">
-          <span class="jd-amount">${e(job.amount)} <span>ZEC</span></span>
-          <span>Due ${e(when(job.due))}</span>
-          ${job.applied || job.stage !== 'open' ? `<b>${e(status(job))}</b>` : ''}
-        </span>
-      </button>
-      ${mine ? '' : `<button type="button" class="jd-save" data-jd-save="${e(job.id)}"
-          aria-pressed="${saved}" aria-label="${action}${e(job.title)}" title="${action}job">
-          <svg viewBox="0 0 24 30" aria-hidden="true" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
-            <path d="M3 3H21V27L12 20 3 27Z"/>
-            <path class="jd-sign" fill="none" d="${saved ? 'M8 11L11 14 16 8' : 'M8 11H16M12 7V15'}"/>
-          </svg>
-        </button>`}
-    </article>`;
+  function jobRow(job) {
+    return `<li><button type="button" class="job hue-${hueOf(job)}" data-job="${e(job.id)}" aria-current="${job.id === board.chosen}">
+      ${face(job)}
+      <span class="job-text"><strong dir="auto">${e(job.title)}</strong><span dir="auto">${e(job.client)}</span></span>
+      <span class="job-terms"><b class="number">${e(job.amount)}<small> ZEC</small></b><span>${job.applied || job.stage !== 'open' ? e(status(job)) : 'Due ' + e(when(job.due).replace(/, \d+$/,''))}</span></span>
+    </button></li>`;
+  }
+  // The job in full. It stands beside the list, and at the top of its own page.
+  function briefTop(job, heading) {
+    return `<header class="brief-top field hue-${hueOf(job)}"><div><${heading} dir="auto" class="${Look.size(job.title,36,60)}">${e(job.title)}</${heading}><p dir="auto">${e(job.client)}</p></div>${face(job,'stand')}</header>
+      <dl class="brief-terms"><div><dt>Budget</dt><dd class="number">${e(job.amount)} ZEC</dd></div><div><dt>Due</dt><dd>${e(when(job.due))}</dd></div><div><dt>Skill</dt><dd dir="auto">${e(job.skill)}</dd></div></dl>`;
+  }
+  function brief(job) {
+    if (!job) return '';
+    const mine = job.owner === board.uid, saved = board.saved.has(job.id);
+    const label = mine || job.applied || job.stage !== 'open' ? 'Open this job' : 'Apply for this job';
+    return `<div class="brief-scroll" tabindex="0" role="region" aria-label="Job details">${briefTop(job,'h2')}
+        <div class="brief-text">${copy(job.brief)}</div></div>
+      <div class="brief-foot">${link(path(job.id),label,'primary')}
+        ${mine ? '' : `<button type="button" class="secondary jd-save" data-jd-save="${e(job.id)}" aria-pressed="${saved}">${UI.icon('keep')}<span>${saved ? 'Saved' : 'Save'}</span></button>`}</div>`;
   }
 
   function emptyBoard(filtered) {
@@ -105,9 +97,9 @@
       open:['No open jobs yet', 'Have a project in mind? Share your brief and invite applications.', publish],
       mine:['You haven’t posted a job yet', 'Publish a brief to start comparing applicants.', publish],
       applied:['No applications yet', 'Open a brief to send your offer and a message to the client.', browse],
-      saved:['No saved jobs available', 'Use the bookmark on a brief to keep it here on this device while you have access.', browse]
+      saved:['No saved jobs available', 'Press Save on a job to keep it here on this device while you have access.', browse]
     }[board.group];
-    return `<div class="jd-empty"><h2>${title}</h2>${hint(message)}${action}</div>`;
+    return `<div class="empty"><h2>${title}</h2>${hint(message)}${action}</div>`;
   }
 
   function results() {
@@ -123,10 +115,13 @@
     if (sort === 'low') matches.sort((a,b) => Number(a.amount) - Number(b.amount));
     if (sort === 'due') matches.sort((a,b) => a.due.localeCompare(b.due));
     const count = matches.length;
-    const body = count ? matches.map(j => briefRow(j, words)).join('') : emptyBoard(!!list.length);
-    return `<div class="jd-total" role="status">${count === list.length ? count : count + ' of ' + list.length}
-      ${list.length === 1 ? 'job' : 'jobs'}${group === 'saved' && count ? ' saved on this device' : ''}</div>${body}`;
+    if (!matches.some(j => j.id === board.chosen)) board.chosen = matches[0]?.id;
+    board.matches = matches;
+    return `<p class="sr" role="status">${count === list.length ? count : count + ' of ' + list.length}
+      ${list.length === 1 ? 'job' : 'jobs'}${group === 'saved' && count ? ' saved on this device' : ''}</p>
+      ${count ? `<ul class="jobs">${matches.map(jobRow).join('')}</ul>` : emptyBoard(!!list.length)}`;
   }
+  const chosen = () => board.matches.find(j => j.id === board.chosen);
 
   async function view() {
     const uid = UI.user.id;
@@ -138,31 +133,30 @@
     if (!skills.has(board.skill)) board.skill = '';
     const option = (value, label, current) =>
       `<option value="${e(value)}" ${value === current ? 'selected' : ''}>${e(label)}</option>`;
-    return `<section class="jb-page jd-board">
-      <div class="jd-tools">
-        <h1>Find work</h1>
+    const list = results();
+    return `<div class="board jd-board">
+      <section class="board-list" aria-label="Jobs">
+        <h1 class="sr">Find work</h1>
         <label class="find">${UI.icon('search')}<input type="search" placeholder="Search titles, briefs or clients"
           aria-label="Search jobs" data-jb-search value="${e(board.query)}" maxlength="120"></label>
-        <div class="jd-options">
+        <div class="board-filters">
           <label>Skill<select data-jd-filter="skill">
             <option value="">All skills</option>
             ${[...skills].sort(([a],[b]) => a.localeCompare(b)).map(([k,v]) => option(k,v,board.skill)).join('')}
           </select></label>
-          <label>Minimum budget (ZEC)<input type="number" data-jd-min step="any" min="0" placeholder="Any budget" value="${e(board.minimum)}"></label>
-          <label>Sort jobs<select data-jd-filter="sort">
+          <label>From, ZEC<input type="number" data-jd-min step="any" min="0" placeholder="Any" value="${e(board.minimum)}"></label>
+          <label>Order<select data-jd-filter="sort">
             ${Object.entries(sortLabels).map(([k,v]) => option(k,v,board.sort)).join('')}
           </select></label>
         </div>
-        <button type="button" class="plain" data-jd-reset ${board.query || board.minimum || board.skill || board.sort !== 'newest' ? '' : 'hidden'}>Clear filters</button>
-      </div>
-      <div class="jd-feed">
-        <div class="jd-tabs" role="group" aria-label="Show jobs">
+        <div class="board-groups"><div class="tabs" role="group" aria-label="Show jobs">
           ${Object.entries(groups).map(([k,label]) =>
-            `<button type="button" data-jd-group="${k}" aria-pressed="${board.group === k}">${label}</button>`).join('')}
-        </div>
-        <div class="jd-results">${results()}</div>
-      </div>
-    </section>`;
+            `<button type="button" class="tab" data-jd-group="${k}" aria-pressed="${board.group === k}">${label}</button>`).join('')}</div>
+          <button type="button" class="plain" data-jd-reset ${board.query || board.minimum || board.skill || board.sort !== 'newest' ? '' : 'hidden'}>Clear filters</button></div>
+        <div class="jd-results">${list}</div>
+      </section>
+      <article class="brief" data-jd-brief ${chosen() ? '' : 'hidden'}>${brief(chosen())}</article>
+    </div>`;
   }
 
   function filterJobs(page) {
@@ -171,70 +165,43 @@
     board.minimum = page.querySelector('[data-jd-min]').value;
     for (const select of page.querySelectorAll('[data-jd-filter]')) board[select.dataset.jdFilter] = select.value;
     for (const tab of page.querySelectorAll('[data-jd-group]')) tab.setAttribute('aria-pressed', tab.dataset.jdGroup === board.group);
-    page.querySelector('.jd-tools [data-jd-reset]').hidden = !(board.query || board.skill || board.minimum || board.sort !== 'newest');
+    page.querySelector('.board-groups [data-jd-reset]').hidden = !(board.query || board.skill || board.minimum || board.sort !== 'newest');
     page.querySelector('.jd-results').innerHTML = results();
+    showBrief(page);
+  }
+  function showBrief(page) {
+    const pane = page.querySelector('[data-jd-brief]'), job = chosen();
+    pane.hidden = !job;
+    pane.innerHTML = brief(job);
   }
 
   async function post() {
     const {jobs} = await UI.api('/api/jobs');
     const mine = jobs.filter(j => j.owner === UI.user.id);
     const p = UI.me.profile;
-    return `<div class="jb-page hire-new">
-      <div class="jb-bar"><h1>Post a job</h1>
-        ${mine.length ? '<button class="plain" type="button" data-hi-postings>My postings ('+mine.length+')</button>' : ''}
-      </div>
-      ${p ? `<div class="jb-columns">
-        ${form('publish', input('title','Title',100) + input('skill','Skill',80) +
-          `<label>Brief<textarea name="brief" rows="5" maxlength="4000" required placeholder="What should the freelancer deliver? Include scope, format and how you’ll review the work."></textarea></label>` +
+    return `<div class="jb-page page post-page">
+      <section><h1>Post a job</h1>
+      ${p ? form('publish', input('title','Title',100) + input('skill','Skill',80) +
+          `<label>Brief<textarea class="is-long" name="brief" rows="10" maxlength="4000" required aria-describedby="brief-help" placeholder="What should the freelancer deliver? Include scope, format and how you’ll review the work."></textarea></label>
+          <p class="soft" id="brief-help">Up to 4,000 characters. An empty line starts a new paragraph, and lines that begin with a dash become a list.</p>` +
           termsFields() + hint('Members will see your pseudonym, brief, budget and deadline. Keep contact and payment details private.') +
-          submit('Publish job'))}
-        <aside class="hire-sheet" aria-label="Listing preview">
-          <div class="hire-sign">${UI.avatar(p.avatar)} <span>Posted by ${e(p.alias)}</span></div>
-          <h2 data-hi-title>Your job title</h2>
-          <p class="jb-credit" data-hi-skill>Skill needed</p>
-          <p class="jb-body" data-hi-brief dir="auto">Your brief will appear here as you write.</p>
-          <dl class="jb-terms">
-            <div><dt>Budget</dt><dd data-hi-amount>— ZEC</dd></div>
-            <div><dt>Due date</dt><dd data-hi-due>—</dd></div>
-          </dl>
-        </aside>
-      </div>` : needProfile('publish a job')}
-      <section class="jb-stack hire-postings" id="my-postings" tabindex="-1"><h2>My postings</h2>
-        ${mine.length ? '<div class="jb-list">' + mine.map(j => row(j)).join('') + '</div>' :
+          submit('Publish job')) : needProfile('publish a job')}</section>
+      <section id="my-postings" tabindex="-1"><h2>My postings</h2>
+        ${mine.length ? '<ul class="contracts postings">' + mine.map(posting).join('') + '</ul>' :
           hint('Once you publish, open a posting here to review applications.')}
       </section>
     </div>`;
   }
 
-  document.addEventListener('input', event => {
-    const f = event.target.closest('[data-jb-action="publish"]');
-    if (!f) return;
-    const preview = f.closest('.hire-new').querySelector('.hire-sheet');
-    const value = key => f.elements.namedItem(key).value.trim();
-    const set = (key, text) => { preview.querySelector('[data-hi-'+key+']').textContent = text; };
-    set('title', value('title') || 'Your job title');
-    set('skill', value('skill') || 'Skill needed');
-    set('brief', value('brief') || 'Your brief will appear here as you write.');
-    set('amount', (value('amount') || '—') + ' ZEC');
-    set('due', value('due') ? when(value('due')) : '—');
-  });
-
-  function terms(data) {
-    return `<dl class="jb-terms">
-      <div><dt>${data.scope ? 'Amount' : 'Budget'}</dt><dd>${e(data.amount)} ZEC</dd></div>
-      <div><dt>Due date</dt><dd>${e(when(data.due))}</dd></div>
-    </dl>`;
-  }
-
   function skills(p) {
-    return `<ul class="hire-skills" aria-label="Skills">${p.skills.map(s=>`<li>${e(s)}</li>`).join('')}</ul>`;
+    return `<ul class="skills" aria-label="Skills">${p.skills.map(s=>`<li dir="auto">${e(s)}</li>`).join('')}</ul>`;
   }
 
   function application(job) {
     const p = UI.me.profile;
     if (!p) return needProfile('apply');
-    return `<section class="hire-sheet jb-stack">
-      <div class="jb-person">${UI.avatar(p.avatar)}<div><h2>Apply as ${e(p.alias)}</h2>${hint(e(p.role))}</div></div>
+    return `<section class="step-card">
+      <div class="jb-person">${UI.avatar(p.avatar,p.alias)}<div><h2>Apply as ${e(p.alias)}</h2><p>${e(p.role)}</p></div></div>
       ${form('apply', price('Your offer (ZEC)', job.amount) +
         '<label>Message to client<textarea name="message" required rows="5" maxlength="2000" placeholder="Describe your approach, relevant experience and what you can deliver by the deadline."></textarea></label>' +
         `<details><summary>What ${e(job.client)} will see</summary>
@@ -249,7 +216,7 @@
 
   function hireDecision(a, job) {
     const name = e(a.profile.alias);
-    return `<button type="button" class="primary" data-hire-open>Hire ${name}</button>
+    return `<button type="button" class="primary" data-hire-open aria-label="Hire ${name}">Hire</button>
       <dialog class="hire-decision" aria-label="Confirm hire">
         <h2>Hire ${name}?</h2>
         <p>Choose ${name} for <strong>${e(job.title)}</strong> at their proposed fee of <strong>${e(a.amount)} ZEC</strong>.</p>
@@ -262,14 +229,13 @@
   }
 
   document.addEventListener('click', event => {
-    if (event.target.closest('[data-hi-postings]')) document.getElementById('my-postings').focus();
     const brief=event.target.closest('[data-read-brief]');
     if (brief) {
       const id=brief.dataset.readBrief;
       brief.disabled=true;
       UI.api('/api'+path(id)).then(({job})=>{
         if (brief.isConnected && job.owner===UI.user.id) UI.modal(job.title,
-          '<div class="jb-page posted-brief">'+terms(job)+copy(job.brief)+link(path(id),'View project','primary')+'</div>');
+          '<div class="posted-brief"><p><b>'+e(job.amount)+' ZEC</b>, due '+e(when(job.due))+'</p>'+copy(job.brief)+link(path(id),'Open this job','primary')+'</div>');
       }).catch(error=>UI.toast(error.message)).finally(()=>{brief.disabled=false;});
     }
     const open = event.target.closest('[data-hire-open]');
@@ -279,39 +245,38 @@
   });
 
   function applicant(a, job, canHire) {
-    const p = a.profile;
-    return `<article class="hire-candidate">
-      <div class="jb-person">${UI.avatar(p.avatar)}
-        <div><h3>${e(p.alias)}</h3>${p.role ? hint(e(p.role)) : ''}</div>
-      </div>
-      <div class="hire-fee"><strong>${e(a.amount)} ZEC</strong><span>${Number(a.amount) > Number(job.amount) ? 'Above budget' : Number(a.amount) === Number(job.amount) ? 'At budget' : 'Below budget'}</span></div>
-      ${skills(p)}
-      ${copy(a.message)}
-      ${a.confirmedWork}
-      <details><summary>Application profile</summary>
-        ${p.bio ? copy(p.bio) : hint('No bio provided.')}
-        ${p.showName && p.zns ? hint('Payment name · '+e(p.zns)+' · not checked') : ''}
-        ${hint('Saved when the proposal was submitted.')}
-      </details>
-      <div class="hire-choice">
-        ${p.visible ? link('/people/' + encodeURIComponent(a.applicant), 'View current portfolio') : hint('Unlisted profile')}
-        ${canHire ? hireDecision(a, job) : ''}
+    const p = a.profile, apart = Math.round((Number(a.amount) - Number(job.amount)) * 1e8) / 1e8;
+    return `<article id="a-${e(a.id)}" class="hire-candidate applicant field hue-${Look.hue({avatar:p.avatar,name:p.alias})}">
+      <div class="applicant-top">${UI.avatar(p.avatar,p.alias,'stand')}<div><h3 dir="auto" class="${Look.size(p.alias,8,24)}">${e(p.alias)}</h3>${p.role ? `<p dir="auto">${e(p.role)}</p>` : ''}</div></div>
+      <div class="applicant-fee"><b class="number">${e(a.amount)}<small> ZEC</small></b><span>${apart > 0 ? 'Above budget' : apart < 0 ? 'Below budget' : 'At budget'}</span>${canHire ? hireDecision(a, job) : ''}</div>
+      <div class="applicant-work">${a.confirmedWork}</div>
+      <div class="applicant-words">${Look.clamp(a.message,'Read the whole message')}</div>
+      <div class="applicant-do">${skills(p)}
+        <details><summary>Profile sent with this application</summary>
+          ${p.bio ? copy(p.bio) : hint('No description provided.')}
+          ${p.showName && p.zns ? hint('Payment name · '+e(p.zns)+' · not checked') : ''}
+          ${hint('Saved when the proposal was submitted.')}
+        </details>
+        ${p.visible ? link('/people/' + encodeURIComponent(a.applicant), 'See the current profile','secondary is-wide') : hint('This profile is not listed')}
       </div>
     </article>`;
   }
+  const lineUp = items => `<nav class="line-up" aria-label="Applicants">${items.map(({id,amount,profile:p}) =>
+    `<button type="button" class="field hue-${Look.hue({avatar:p.avatar,name:p.alias})}" data-applicant="a-${e(id)}">${UI.avatar(p.avatar,p.alias)}<span><strong dir="auto">${e(p.alias)}</strong><span class="number">${e(amount)} ZEC</span></span></button>`).join('')}</nav>`;
 
   function applications({job, applications:items}) {
     if (job.owner === UI.user.id) {
-      return `<section class="jb-stack hire-review">
-        ${job.stage === 'closed' ? hint('You closed this job. It no longer takes applications, and applicants see that it is closed.') : ''}
-        <h2>Applications (${items.length})</h2>
-        ${items.length ? `<div class="hire-compare">${items.map(a => applicant(a, job, job.stage === 'open')).join('')}</div>` :
-          job.stage === 'open' ? hint('Your job is open. Proposals appear here. Only you can compare applicants.') : ''}
+      return `${items.length > 1 ? lineUp(items) : ''}
+        ${items.length ? `<section class="applicants" aria-label="Applications">${items.map(a => applicant(a, job, job.stage === 'open')).join('')}</section>` : ''}
+        <section class="page owner-brief">
+        ${job.stage === 'closed' ? hint('You closed this job. It no longer takes applications, and applicants see that it is closed.') :
+          items.length ? '' : '<div class="empty"><h2>No applications yet</h2><p>Your job is open. Offers appear here by themselves, and only you can compare them.</p></div>'}
+        <details ${items.length ? '' : 'open'}><summary>Your brief</summary>${copy(job.brief)}</details>
         ${job.stage === 'open' ? `<details><summary>Close this job</summary>${form('close',
           hint('It leaves the job board and nobody can apply or be hired. You cannot open it again, but you can post a new one.') + submit('Close job','secondary'))}</details>` : ''}
       </section>`;
     }
-    if (items.length) return `<section class="jb-stack"><h2>Your application</h2>
+    if (items.length) return `<section class="jb-stack own-application"><h2>Your application</h2>
       ${hint(job.stage === 'open' ? 'Sent. The decision will appear here.' : 'This job is closed. You were not hired.')}
       ${applicant(items[0], job, false)}
       ${job.stage === 'open' ? `<details><summary>Withdraw my application</summary>${form('withdraw',
@@ -321,8 +286,9 @@
 
   function negotiation(room, client) {
     const agreed = client ? room.clientAgreed : room.freelancerAgreed;
-    return `<div class="rm-negotiate">
-      ${agreed ? '' : form('agree', submit('Agree to terms'))}
+    return `<div class="step-card">
+      <h2>${agreed ? 'You agreed to these terms' : 'Agree to the terms below'}</h2>
+      ${agreed ? hint('Work starts when the other side agrees too.') : form('agree', submit('Agree to terms'))}
       <details><summary>Propose terms</summary>
         ${form('propose', area('scope','Scope',4000,room.scope,4) +
           area('milestones','Milestones',2010,room.milestones.join('\n')) +
@@ -356,67 +322,69 @@
       submit('End contract','secondary'))}</details>`;
   }
 
-  function delivery(job, room, client) {
+  function delivery(job, room, client, partner, maker) {
     if (room.stage === 'hired') return negotiation(room, client);
     const versions = room.versions || [];
     const latest = versions.at(-1);
     const revision = room.stage === 'revision';
     const accepted = room.stage === 'accepted';
-    const split = versions.length > 1 || versions.some(v => v.feedback);
+    // The newest version stays open with everything in it. Earlier ones are folded.
     const history = versions.slice().reverse().map(v => {
       const current = v === latest;
-      const label = {submitted:'Awaiting review',revision:'Changes requested',accepted:'Accepted'}[v.decision];
+      const label = {submitted:'Waiting for review',revision:'Changes requested',accepted:'Accepted'}[v.decision];
       const submitted = v.submittedAt ? new Date(v.submittedAt).toLocaleString('en-US',{
         month:'short',day:'numeric',hour:'numeric',minute:'2-digit'
       }) : '';
-      return `<details class="rm-version" ${current ? 'open' : ''}>
-        <summary>Version ${e(v.number)}${current ? ' · Current' : ''}<span>${e(label)}</span></summary>
-        <div class="rm-review ${split ? 'rm-split' : ''}">
-          <div><strong>Delivery${submitted ? ' · '+e(submitted) : ''}</strong>
-            <div class="rm-scroll" tabindex="0" aria-label="Version ${e(v.number)} delivery">${copy(v.delivery)}</div></div>
-          ${split ? `<div><strong>Client feedback</strong>${v.feedback ?
-            `<div class="rm-scroll" tabindex="0" aria-label="Version ${e(v.number)} feedback">${copy(v.feedback)}</div>` :
-            hint(v.decision === 'accepted' ? 'Accepted without further changes.' : 'Review pending.')}</div>` : ''}
-        </div>
-      </details>`;
+      const body = `<div class="version-text" aria-label="Version ${e(v.number)} delivery" role="group">${current ? Look.clamp(v.delivery,'Read the whole delivery','is-tall') : copy(v.delivery)}</div>
+        ${v.feedback ? `<div class="version-reply"><h4>${client ? 'You asked for changes' : e(partner) + ' asked for changes'}</h4>${copy(v.feedback)}</div>` : ''}`;
+      const head = `Version ${e(v.number)}`;
+      return current && !accepted ? `<section class="version is-now"><header>${maker}<h2>${head}</h2><p>${e(label)}${submitted ? '<time>' + e(submitted) + '</time>' : ''}</p></header>${body}</section>`
+        : `<details class="version"><summary>${head}<span class="soft">${e(label)}${submitted ? ' · ' + e(submitted) : ''}</span></summary>${body}</details>`;
     }).join('');
     let actions = '';
     if (accepted) actions = room.panel + UI.settlement(job,room);
     else if (room.stage === 'submitted' && client) {
-      actions = `<details class="rm-accept"><summary>Accept work</summary>
+      actions = `<div class="step-card"><details class="rm-accept"><summary>Accept version ${e(latest?.number)}</summary>
         ${form('accept', hint('Accepting version ' + e(latest?.number) + ' closes review and opens the payment step. No funds move here.') +
           submit('Confirm acceptance'))}</details>
-        ${form('revise',area('text','Feedback',2000,'',3) + submit('Request revision','secondary'))}`;
+        <details class="rm-change"><summary>Ask for changes</summary>${form('revise',area('text','What should change?',2000,'',4) + submit('Send to ' + e(partner),'secondary'))}</details></div>`;
     } else if (!client && (revision || room.stage === 'agreed')) {
-      actions = form('submit', area('text','Delivery',12000,revision ? room.delivery : '',6) + room.fields +
+      actions = '<div class="step-card">' + form('submit', area('text','Delivery',12000,revision ? room.delivery : '',10) + room.fields +
         hint(revision ? 'Edit your last delivery above. Earlier versions stay available for comparison.' :
           'Submit all milestones together. The client can accept this delivery or request changes.') +
-        submit(revision ? 'Submit revision' : 'Submit work'));
+        submit(revision ? 'Submit revision' : 'Submit work')) + '</div>';
     } else actions = room.panel;
-    return `<div class="rm-delivery jb-stack">${history ? '<div>'+history+'</div>' : ''}${actions}</div>`;
+    const list = history ? '<div class="versions">' + history + '</div>' : '';
+    return room.stage === 'submitted' ? list + actions : actions + list;
   }
 
   function log(room, client, partner) {
     const self = client ? 'client' : 'freelancer';
-    const messages = room.messages.map(m => `<li class="${m.role === self ? 'jb-own' : 'rm-them'}">
-      <strong>${m.role === self ? 'You' : e(partner)}</strong>${copy(m.text)}</li>`).join('');
+    const messages = room.messages.map(m => `<li class="${m.role === self ? 'is-mine' : ''}">
+      ${m.role === self ? UI.avatar(UI.me.profile?.avatar,UI.me.profile?.alias) : room.partnerFace}
+      <div><span class="sr">${m.role === self ? 'You' : e(partner)}</span>${copy(m.text)}</div></li>`).join('');
     return messages ? `<div class="jb-log" tabindex="0" role="region" aria-label="Conversation with ${e(partner)}"><ol>${messages}</ol></div>` :
       hint('Discuss the brief here. Changes to terms need a proposal.');
   }
 
   function chat(room, client, partner) {
-    return `<section class="rm-chat jb-stack" aria-label="Private room">
-      <h2>${UI.icon('lock')} Private room</h2>
-      ${hint('Visible to you and '+e(partner)+' in Workproof. Messages are stored on the local server.')}
+    return `<section class="talk" aria-label="Private room">
+      <h2>${UI.icon('lock')}Private messages</h2>
       <div data-rm-log aria-live="polite">${log(room,client,partner)}</div>
-      ${form('chat',area('text','Private message',2000,'',2)+submit('Send','secondary'))}
-      ${hint('New messages and changes appear here by themselves.')}
+      ${form('chat',area('text','Message to ' + e(partner),2000,'',2)+submit('Send','secondary'))}
+      ${hint('Only you and '+e(partner)+' see these in Workproof. They are stored on the server and arrive by themselves.')}
     </section>`;
   }
 
   const partnerName = ({applications,room}) =>
     applications.find(a => a.applicant === room.freelancer)?.profile.alias || 'Freelancer';
-  function workroom({job, applications, room}) {
+  // Their picture as you may see it. The client knows the freelancer's, and a posting has only the client's name.
+  const faceOf = ({job,applications,room}, cls) => {
+    const p = room.client === UI.user.id ? applications.find(a => a.applicant === room.freelancer)?.profile : null;
+    return p ? UI.avatar(p.avatar,p.alias,cls) : room.client ? UI.avatar('','Freelancer',cls) : UI.avatar('',job.client,cls);
+  };
+  function workroom(data) {
+    const {job,applications,room} = data;
     const client = room.client === UI.user.id;
     const freelancer = partnerName({applications,room});
     const partner = client ? freelancer : job.client;
@@ -434,28 +402,34 @@
     }[room.stage];
     const status = {hired:'Proposed',agreed:'In progress',submitted:'In review',revision:'In revision',accepted:'Accepted',ended:'Ended'}[room.stage];
     const assent = (who,yes) => `<span>${yes ? UI.icon('check') : ''}${e(who)} · ${yes ? 'Agreed' : 'Pending'}</span>`;
-    return `<div class="rm-layout">
+    const me = {avatar:UI.me.profile?.avatar,name:UI.me.profile?.alias || 'You'};
+    const worker = client ? {avatar:applications.find(a => a.applicant === room.freelancer)?.profile.avatar,name:freelancer} : me;
+    const owner = client ? me : {name:job.client};
+    const picture = (p,cls) => UI.avatar(p.avatar,p.name,cls);
+    room.partnerFace = faceOf(data);
+    return `<div class="meet">
+        <section class="meet-work field hue-${Look.hue(worker)}" aria-label="Agreed work"><div><h1 dir="auto" class="${Look.size(job.title,28,60)}">${e(job.title)}</h1>
+          <dl><div><dt>${client ? 'Freelancer' : 'Client'}</dt><dd dir="auto">${e(partner)}</dd></div>
+          <div><dt>${negotiating ? 'Proposed' : 'Agreed'} fee</dt><dd class="number">${e(room.amount)} ZEC</dd></div>
+          <div><dt>Due</dt><dd>${e(when(room.due))}</dd></div></dl></div>${picture(worker,'stand')}</section>
+        <section class="meet-client field hue-${Look.hue(owner)}" aria-label="Where it stands"><div><h2 dir="auto">${e(next)}</h2><p>${status}</p></div>${picture(owner,'stand')}</section>
+      </div>
+      <div class="page room-body">
       <section class="rm-main jb-stack">
-        <h2>${e(next)}</h2>
-        ${room.stage === 'ended' ? copy(room.endNote) + hint('No work was accepted in this contract. The room stays readable for both of you.') : ''}
-        <dl class="rm-facts">
-          <div><dt>${negotiating ? 'Proposed' : 'Agreed'} fee</dt><dd>${e(room.amount)} ZEC</dd></div>
-          <div><dt>Due date</dt><dd>${e(when(room.due))}</dd></div>
-          <div><dt>${client ? 'Freelancer' : 'Client'}</dt><dd>${e(partner)}</dd></div>
-        </dl>
+        ${room.stage === 'ended' ? `<div class="step-card"><h2>The last word on this contract</h2>${copy(room.endNote) + hint('No work was accepted in this contract. The room stays readable for both of you.')}</div>` : ''}
+        ${delivery(job,room,client,partner,picture(worker))}
+        ${payName(room,client,partner)}
         <details class="rm-terms" ${negotiating || room.stage === 'agreed' ? 'open' : ''}>
-          <summary>Scope and milestones <span>Terms v${e(room.termsVersion)}</span></summary>
-          <div class="rm-scroll" tabindex="0" aria-label="Project scope">${copy(room.scope)}</div>
-          <div class="rm-plan"><strong>${status}</strong> · All milestones reviewed together</div>
-          <ol>${room.milestones.map(m => '<li>'+e(m)+'</li>').join('')}</ol>
+          <summary>Scope and milestones <span class="soft">Terms version ${e(room.termsVersion)}</span></summary>
+          ${Look.clamp(room.scope,'Read the whole scope')}
+          <h3>Milestones, all reviewed together</h3>
+          <ol>${room.milestones.map(m => '<li dir="auto">'+e(m)+'</li>').join('')}</ol>
           <div class="rm-assent">${assent('You',mine)}${assent(partner,theirs)}</div>
         </details>
-        ${payName(room,client,partner)}
-        ${delivery(job,room,client)}
         ${ending(room,partner)}
       </section>
       ${chat(room,client,partner)}
-    </div>`;
+      </div>`;
   }
 
   const applicationsCount = ({job,applications,room}) => {
@@ -472,22 +446,17 @@
       room.fields = await Confirmations.deliveryFields(data);
     }
     if(location.pathname===path(id) && owner){
-      document.querySelectorAll('.mast nav [data-go]').forEach(b=>{
-        if(b.dataset.go==='/post')b.setAttribute('aria-current','page');
-        else b.removeAttribute('aria-current');
-      });
+      UI.mark('/post');
     }
-    const heading = `<div><h1>${e(job.title)}</h1>
-      <p class="jb-credit">${e(job.skill)} · ${e(job.client)}</p></div>`;
-    const brief = `<section class="jb-stack hire-brief">
-      ${heading}${terms(job)}
-      ${owner ? '' : copy(job.brief)}
-    </section>`;
-    return `<div class="jb-page jb-stack" data-jb-id="${e(job.id)}" data-jb-revision="${e(room?.revision)}" data-count="${applicationsCount(data)}" data-messages="${room?.messages.length ?? 0}">
-      <div class="jb-bar">${link(owner ? '/post#my-postings' : '/jobs', UI.icon('back') +
-        (owner ? ' My postings' : ' Find work'))}${refresh}</div>
-      ${room ? heading + workroom(data) :
-        `<div class="${owner ? 'hire-client' : 'jb-columns hire-pitch'}">${brief}${applications(data)}</div>`}
+    const bar = `<div class="page jb-bar">${link(owner ? '/post#my-postings' : '/jobs', UI.icon('back') +
+        (owner ? 'My postings' : 'Find work'))}${refresh}</div>`;
+    const body = room ? workroom(data) : owner ? `<div class="hire-client">
+        <header class="page choose-bar"><h1 dir="auto" class="${Look.size(job.title,36,60)}">${e(job.title)}</h1>
+          <dl><div><dt>Applications</dt><dd class="number">${data.applications.length}</dd></div><div><dt>Budget</dt><dd class="number">${e(job.amount)} ZEC</dd></div><div><dt>Due</dt><dd>${e(when(job.due))}</dd></div></dl></header>
+        ${applications(data)}</div>` :
+      `<div class="page hire-pitch"><article>${briefTop(job,'h1')}<div class="brief-text">${copy(job.brief)}</div></article><div>${applications(data)}</div></div>`;
+    return `<div class="jb-page" data-jb-id="${e(job.id)}" data-jb-revision="${e(room?.revision)}" data-count="${applicationsCount(data)}" data-messages="${room?.messages.length ?? 0}">
+      ${bar}${body}
     </div>`;
   }
 
@@ -501,7 +470,14 @@
     const btn = event.target.closest('.jd-board button');
     if (!btn || board?.uid !== UI.user?.id) return;
     const page = btn.closest('.jd-board');
-    const {jdGroup, jdSave} = btn.dataset;
+    const {jdGroup, jdSave, job} = btn.dataset;
+    if (job) {
+      // Beside the list on a wide window. On a phone the job has its own page.
+      if (!matchMedia('(min-width:901px)').matches) return UI.go(path(job));
+      board.chosen = job;
+      for (const b of page.querySelectorAll('[data-job]')) b.setAttribute('aria-current',b === btn);
+      return showBrief(page);
+    }
     if (jdSave) {
       const saved = loadSaved(board.uid);
       if (btn.getAttribute('aria-pressed') === 'true') saved.delete(jdSave);
@@ -534,6 +510,7 @@
     if (!btn) return;
     if (btn.hasAttribute('data-jb-go')) UI.go(btn.dataset.jbGo);
     if (btn.hasAttribute('data-jb-edit')) UI.editProfile();
+    if (btn.dataset.applicant) document.getElementById(btn.dataset.applicant).scrollIntoView({behavior:'smooth',block:'start',inline:'start'});
     if (btn.hasAttribute('data-jb-refresh')) {
       const page = btn.closest('.jb-page');
       if (!page.hasAttribute('aria-busy')) refreshPage(page);
@@ -554,6 +531,7 @@
       const thread = page.querySelector('[data-rm-log]'); // Missing until the room itself opens.
       if (room && thread && String(room.messages.length) !== page.dataset.messages) {
         const client = room.client === UI.user.id;
+        room.partnerFace = faceOf(data);
         thread.innerHTML = log(room,client,client ? partnerName(data) : job.client);
         page.dataset.messages = room.messages.length;
       }

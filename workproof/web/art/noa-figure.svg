@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
-  <defs><clipPath id="disc"><circle cx="150" cy="150" r="150"/></clipPath></defs>
-  <g clip-path="url(#disc)" fill="#2c2032">
-    <circle cx="150" cy="150" r="150" fill="#efa82e"/>
+  <g fill="#2c2032">
     <!-- Braided crown -->
     <path d="M75 94C29 76 75 29 103 44Q127 11 167 32Q193 9 219 42C261 27 288 92 253 117Q271 160 217 173L188 206 75 182Q30 143 75 94Z"/>
     <path fill="#9f4e46" d="M81 85Q38 73 92 49Q60 71 81 85M91 66Q98 27 140 36Q111 37 91 66M129 51Q136 26 170 39Q149 35 129 51M173 43Q192 19 214 48Q193 29 173 43M211 55Q249 33 258 76Q245 48 211 55M226 61Q265 74 249 110Q255 81 226 61M225 157Q257 130 250 119Q269 143 225 157"/>

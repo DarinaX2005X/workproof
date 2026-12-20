@@ -52,12 +52,25 @@ const verdicts = {
   rollback:'Older than what you already checked', 'unknown-status':'No record of whether it still stands'
 };
 function item(list, finding) {
-  const r = finding.record, li = add(list,'li');
+  const r = finding.record, li = add(list,'li','',finding.valid ? {} :
+    {class:'is-off on-ground' + (['revoked','superseded'].includes(finding.status) ? ' is-withdrawn' : '')});
   add(li,'strong',r.title,{dir:'auto'});
-  add(li,'p',`${r.work} · ${r.period}`,{dir:'auto'});
+  add(li,'span',`${r.work} · ${r.period}`,{dir:'auto'});
   const unchecked = finding.status === 'active' && finding.trust === 'unchecked';
-  add(li,'p',unchecked ? 'Signed, by a client you have not checked' : verdicts[finding.status] || 'Not what a client signed. Ignore it.',
-    {class:finding.valid ? '' : 'warn'});
+  add(li,'p',unchecked ? 'Signed, by a client you have not checked' : verdicts[finding.status] || 'Not what a client signed. Ignore it.');
+}
+
+// The client's block. A file has names and keys in it, and no pictures.
+function block(box, name, items, count) {
+  const ok = count !== undefined, part = add(box,'article','',{class:`client is-wide field hue-${ok ? Look.hue({name}) : 'none is-unknown'}`});
+  const head = add(part,'header');
+  head.innerHTML = Look.portrait({name:ok ? name : '?'});
+  const text = add(head,'div');
+  add(text,'h3',name,{dir:'auto'});
+  add(text,'p',ok ? Look.hired(count) : 'Do not count these',count ? {} : {class:'is-none'});
+  const list = add(part,'ul');
+  items.forEach(finding => item(list,finding));
+  return part;
 }
 
 function show(review) {
@@ -69,21 +82,14 @@ function show(review) {
   if (note) add(box,'p',note,{role:'status'});
   for (const line of answer.lines) add(box,'p',line);
   for (const client of review.clients) {
-    const part = add(box,'article');
-    add(part,'h3',client.label,{dir:'auto'});
-    const list = add(part,'ul');
-    client.items.forEach(finding => item(list,finding));
-    trust(part,client);
+    trust(add(block(box,client.label,client.items,client.jobs),'footer'),client);
   }
   if (review.unverified.length) {
-    const part = add(box,'article');
-    add(part,'h3','Ignore these');
-    const list = add(part,'ul');
-    review.unverified.forEach(finding => item(list,finding));
+    block(box,'Ignore these',review.unverified);
   }
   const ids = [...new Set(review.findings.map(f => f.record.issuer))];
   if (ids.some(id => !asked.has(id))) {
-    const part = add(box,'article');
+    const part = add(box,'section','',{class:'panel'});
     add(part,'h3','Get the newest answer');
     add(part,'p','Ask this Workproof marketplace whether it knows the client and whether they took anything back. It learns that someone is checking this client, not which freelancer or job.');
     action(add(part,'button','Ask Workproof',{type:'button',class:'primary'}),() => lookUp(ids));
@@ -97,7 +103,7 @@ function trust(part, client) {
     const pin = load(localStorage,known,[]).find(p => refOf(p) === refOf(client));
     add(details,'summary','You checked this client');
     add(details,'p',pin.source);
-    action(add(details,'button','Forget this client',{type:'button'}),async () => {
+    action(add(details,'button','Forget this client',{type:'button',class:'plain'}),async () => {
       localStorage.setItem(known,JSON.stringify(load(localStorage,known,[]).filter(p => refOf(p) !== refOf(client))));
       note = '';
       await check();
@@ -111,7 +117,7 @@ function trust(part, client) {
   const form = add(details,'form');
   const label = add(form,'label','Client code');
   const input = add(label,'input','',{type:'text',autocomplete:'off',spellcheck:'false',placeholder:'XXXX-XXXX-XXXX-XXXX',required:''});
-  const button = add(form,'button','Compare',{type:'submit'});
+  const button = add(form,'button','Compare',{type:'submit',class:'primary'});
   const result = add(form,'p','',{role:'alert'});
   form.addEventListener('submit',async event => {
     event.preventDefault();

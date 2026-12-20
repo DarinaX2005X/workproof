@@ -48,6 +48,7 @@ async function person() {
 async function account(handle,alias) {
   const page = await person();
   await page.goto(origin);
+  await page.click('.hero [data-go="/?register"]');
   await page.fill('[name=handle]',handle);
   await page.fill('[name=password]','local test only ' + handle);
   await page.click('#access .primary');
@@ -56,7 +57,7 @@ async function account(handle,alias) {
   await page.fill('.id-studio [name=skills]','Illustration');
   await page.check('.id-studio [name=visible]');
   await page.click('.id-studio [type=submit]');
-  await page.waitForSelector('.gallery h1');
+  await page.waitForSelector('.person[data-profile] h1');
   return page;
 }
 async function step(name,page,work) {
@@ -82,6 +83,7 @@ try {
 
   async function acceptedJob(title,first) {
     await client.click('[data-go="/post"]');
+    await client.waitForSelector('[data-jb-action=publish]');
     await client.fill('[name=title]',title);
     await client.fill('[name=skill]','Illustration');
     await client.fill('[name=brief]','Private brief.');
@@ -152,15 +154,16 @@ try {
   const buyer = await account('buyer','Juniper Row');
   await step('another member sees it on the profile, apart from the portfolio',buyer,async () => {
     await buyer.click('[data-go="/people"]');
-    await buyer.click('.people-row:has-text("Mika")');
-    await buyer.waitForSelector('.people-detail .cw-client');
-    const page = await text(buyer,'.people-detail');
+    await buyer.click('.found:has-text("Mika")');
+    await buyer.waitForSelector('.person[data-person] .cw-client');
+    const page = await text(buyer,'.person[data-person]');
     assert.match(page,/2 separate jobs confirmed/);
     assert.doesNotMatch(page,/Secret launch|0\.31/);
   });
   let comparison;
   await step('a client comparing applicants sees it',buyer,async () => {
     await buyer.click('[data-go="/post"]');
+    await buyer.waitForSelector('[data-jb-action=publish]');
     for (const [name,value] of Object.entries({title:'Labels',skill:'Illustration',brief:'Tea labels',amount:'1',due})) await buyer.fill(`[name=${name}]`,value);
     await action(buyer,'publish').locator('[type=submit]').click();
     await buyer.waitForSelector('.hire-client');
@@ -234,11 +237,13 @@ try {
   });
   await step('the withdrawal shows on the profile and in the comparison',buyer,async () => {
     await buyer.goto(comparison);
-    assert.match(await text(buyer,'.hire-candidate'),/1 job confirmed.*Withdrawn by client/s);
+    const shown = await text(buyer,'.hire-candidate');
+    assert.match(shown,/1 job confirmed/);
+    assert.match(shown,/Withdrawn by client/);
     await buyer.click('[data-go="/people"]');
-    await buyer.click('.people-row:has-text("Mika")');
-    await buyer.waitForSelector('.people-detail .cw-client');
-    assert.match(await text(buyer,'.people-detail'),/Withdrawn by client/);
+    await buyer.click('.found:has-text("Mika")');
+    await buyer.waitForSelector('.person[data-person] .cw-client');
+    assert.match(await text(buyer,'.person[data-person]'),/Withdrawn by client/);
   });
   await step('the old file shows the withdrawal once the newest list is fetched',visitor,async () => {
     await open(file);
@@ -262,6 +267,7 @@ try {
   });
   await step('a room updates by itself and keeps what is being typed',client,async () => {
     await client.click('[data-go="/post"]');
+    await client.waitForSelector('[data-jb-action=publish]');
     for (const [name,value] of Object.entries({title:'Рисунки 👩‍💻',skill:'Illustration',brief:'Three drawings',amount:'0.2',due})) await client.fill(`[name=${name}]`,value);
     await action(client,'publish').locator('[type=submit]').click();
     await client.waitForSelector('.hire-client');
@@ -309,16 +315,18 @@ try {
   await step('a page opened for one account refuses to act as another',buyer,async () => {
     await buyer.click('[data-go="/jobs"]');
     await buyer.click('[data-go="/post"]');
+    await buyer.waitForSelector('[data-jb-action=publish]');
     for (const [name,value] of Object.entries({title:'Wrong person',skill:'Print',brief:'Text',amount:'1',due})) await buyer.fill(`[name=${name}]`,value);
     const other = await buyer.context().newPage();
     await other.goto(origin);
+    await other.click('.me');
     await other.click('#logout');
-    await other.waitForSelector('#access');
-    if (await other.locator('#access[data-mode=login]').count()) await other.click('#access [data-mode=register]');
+    await other.click('.hero [data-go="/?register"]');
+    await other.waitForSelector('#access[data-mode=register]');
     await other.fill('[name=handle]','second');
     await other.fill('[name=password]','local test only second');
     await other.click('#access .primary');
-    await other.waitForSelector('#logout:not([hidden])');
+    await other.waitForSelector('.me:not([hidden])');
     await action(buyer,'publish').locator('[type=submit]').click();
     await buyer.waitForSelector('text=Another account is signed in');
     assert.equal(await buyer.inputValue('[name=title]'),'Wrong person');
@@ -326,6 +334,7 @@ try {
   });
   await step('a job can be closed and a contract ended',client,async () => {
     await client.click('[data-go="/post"]');
+    await client.waitForSelector('[data-jb-action=publish]');
     for (const [name,value] of Object.entries({title:'Mistake',skill:'Print',brief:'Text',amount:'1',due})) await client.fill(`[name=${name}]`,value);
     await action(client,'publish').locator('[type=submit]').click();
     await client.click('summary:has-text("Close this job")');
@@ -333,6 +342,7 @@ try {
     await client.waitForSelector('text=You closed this job');
 
     await client.click('[data-go="/post"]');
+    await client.waitForSelector('[data-jb-action=publish]');
     for (const [name,value] of Object.entries({title:'Short contract',skill:'Print',brief:'Text',amount:'1',due})) await client.fill(`[name=${name}]`,value);
     await action(client,'publish').locator('[type=submit]').click();
     await client.waitForSelector('.hire-client');
@@ -371,10 +381,12 @@ try {
     await buyer.fill('[name=handle]','buyer');
     await buyer.fill('[name=password]','local test only buyer');
     await buyer.click('#access .primary');
-    await buyer.waitForSelector('.gallery');
+    await buyer.waitForSelector('.person[data-profile]');
     await buyer.clock.setFixedTime(Date.now() + 60 * 86400000);
     await buyer.goto(comparison);
-    assert.match(await text(buyer,'.hire-candidate'),/1 job confirmed.*Confirmed by client\. No withdrawal known, last word on/s);
+    const shown = await text(buyer,'.hire-candidate');
+    assert.match(shown,/1 job confirmed/);
+    assert.match(shown,/Confirmed by client\. No withdrawal known, last word on/);
   });
   await step('after a lost passphrase the client signs with a new key, shown apart',client,async () => {
     await acceptedJob('Secret launch three',false);

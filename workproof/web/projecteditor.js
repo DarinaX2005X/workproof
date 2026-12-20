@@ -13,7 +13,7 @@
       <input hidden type="file" accept="${m.types.join(",")}" aria-label="Choose ${m.label}">
       <div class="pe-buttons">
         <button type="button" data-add aria-describedby="pe-${key}">
-          <svg class="ico" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="${m.path}"/></svg>
+          <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="${m.path}"/></svg>
           <span>Add ${m.label}</span>
         </button>
         <button type="button" hidden data-remove aria-label="Remove ${m.label}">Remove</button>
@@ -79,11 +79,11 @@
     if (!project) return UI.toast("Project unavailable");
     const {esc} = UI;
     UI.modal(id ? "Edit project" : "Add a project",`<form class="pe-form">
-      <label class="pe-title">Project title<input name="projectTitle" required maxlength="100" placeholder="Name your project" value="${esc(project.title || "")}"></label>
-      <label>Description <span>(optional)</span>
-      <textarea name="description" rows="4" maxlength="4000" placeholder="Describe your contribution">${esc(project.description || "")}</textarea></label>
+      <label>Project title<input name="projectTitle" required maxlength="100" placeholder="Name your project" value="${esc(project.title || "")}"></label>
+      <label>Description, optional<textarea name="description" rows="9" maxlength="4000" placeholder="Describe your contribution" aria-describedby="pe-text">${esc(project.description || "")}</textarea></label>
+      <small id="pe-text">Up to 4,000 characters. An empty line starts a new paragraph, and lines that begin with a dash become a list.</small>
       <div class="pe-media">${slot("image")}${slot("video")}</div>
-      <label class="pe-show"><input type="checkbox" name="visible"${project.visible?" checked":""}>Show this project on my profile</label>
+      <label class="pe-show"><input type="checkbox" name="visible"${project.visible?" checked":""}><span>Show this project on my profile</span></label>
       <p aria-live="polite" data-visibility></p>
       <footer>
         <p role="alert"></p>

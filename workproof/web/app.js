@@ -10,15 +10,14 @@
     download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
     info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.4',
     file:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4',
-    alert:'M12 3 2 20h20ZM12 9v4m0 3v.3'
+    alert:'M12 3 2 20h20ZM12 9v4m0 3v.3',
+    keep:'M6 3h12v18l-6-5-6 5Z',person:'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM3.5 21.5 6 15.5h12l2.5 6',
+    work:'M3 8h18v12H3Zm5 0V4h8v4M3 13h18',pen:'M4 20l1-5L16 4l4 4L9 19Z',
+    people:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 20.5 4 14.5h10l2 6M16 4a4 4 0 0 1 0 7m2 3.5h2l2 6'
   };
-  const icon = name=>'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[name]+'"/></svg>';
-  const esc = value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-  const avatar = id=>{
-    const personal=/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/=]+$/.test(id);
-    const src=personal?id:'/art/'+(['linn','mika','roan','ari','tai','noa'].includes(id)?id:'noa')+'.svg';
-    return '<img class="avatar" alt="" src="'+esc(src)+'">';
-  };
+  const icon = name=>'<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[name]+'"/></svg>';
+  const {esc} = Look;
+  const avatar = (id,name,cls)=>Look.portrait({avatar:id,name},cls);
   const sheet=$('#sheet');
   const close=()=>sheet.close();
   function modal(title,body){
@@ -59,37 +58,12 @@
     const result=await api('/api/me');
     if(UI.user===user)UI.me=result;
   }
-  function auth(mode='register'){
-    const fresh=mode==='register';
-    return `<div class="start">
-      <section><h1>Take your work history with you</h1>
-        <p>Find freelance work under a pseudonym. Give your next client a way to check completed jobs without seeing your invoices.</p>
-        <div class="portraits" aria-hidden="true">${['ari','noa','mika','roan','linn','tai'].map(avatar).join('')}</div>
-        <a href="/proof/check/">Check a work record without signing in</a>
-      </section>
-      <form id="access" data-mode="${mode}">
-        <h2>${fresh?'Create an account':'Sign in'}</h2>
-        ${kept?'<p role="status">Your session ended. Sign in again to continue where you were.'+(kept.drafts.length?' The text you typed is still here for your account.':'')+'</p>':''}
-        <label>Private username<input name="handle" required maxlength="32" autocomplete="username" placeholder="3–32 letters, digits, _ or -"></label>
-        <label>Password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="${fresh?'new-password':'current-password'}" placeholder="At least 12 characters"></label>
-        <p class="fine">This local development server stores accounts on this computer. Use a unique test password.</p>
-        <p role="alert"></p>
-        <button class="primary">${fresh?'Create account':'Sign in'}</button>
-        <button type="button" class="plain" data-mode="${fresh?'login':'register'}">${fresh?'Already registered? Sign in':'Create a new account'}</button>
-      </form>
-      ${UI.demo?`<section class="jb-stack demo-accounts"><h2>Demo accounts</h2>
-        <p>These people and jobs are fictional. Choose one to look around. Nothing here is kept after the demo stops.</p>
-        ${UI.demo.accounts.map(a=>`<button type="button" class="people-row" data-demo="${esc(a.handle)}">${avatar(a.avatar)}
-          <span class="people-summary"><strong>${esc(a.alias)}</strong><span class="people-role">${esc(a.role)}</span></span></button>`).join('')}
-      </section>`:''}
-    </div>`;
-  }
   async function signIn(mode,body){
     UI.user=await api('/api/'+mode,{method:'POST',body});
     const back=kept;
     kept=null;
     await refreshMe();
-    if(back && back.uid!==UI.user.id)history.replaceState({},'','/profile');
+    if((back && back.uid!==UI.user.id) || location.search)history.replaceState({},'','/profile');
     await render();
     if(back?.uid===UI.user.id && back.path===location.pathname)Jobs.restore(back.drafts);
     void Confirmations.remind().catch(()=>{});
@@ -107,21 +81,49 @@
       return '<p role="alert">This fee is larger than all ZEC in existence, so Zingo cannot open it. No payment file was created.</p>';
     }
     fileBundle={id:job.id,claim:{...terms,kind:'workproof.acceptance.v1',accepted:true},request:canRequest?{...terms,kind:'workproof.request.v1',name}:null};
-    return `<section class="payment">
-      <h3>Zingo PC · Testnet</h3>
-      <p>${client?'Review the recipient in Zingo before sending any test funds.':'Match the incoming shielded payment in Zingo with the accepted terms.'}</p>
-      ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p><button class="primary" data-export="request">Save payment request</button>`:client?'<p>'+(room.paymentNext?'Answer the new payment name above first. Then you can save a payment request.':'You can save a payment request once the freelancer adds a payment name above and you agree to it.')+'</p>':''}
-      <button class="secondary" data-export="claim">Save accepted terms</button>
-      <p class="fine">${client?'In Zingo testnet History, review the request against your independently agreed destination.':'Open the incoming transfer in Zingo testnet History and compare the accepted terms.'} These private files contain the fee and job reference. No payment is automatic.</p>
-      <p class="fine">Payment and the client’s confirmation are separate. One does not prove the other.</p>
+    return `<section class="payment step-card">
+      <h2>${client?'Pay in Zingo':'Check the payment in Zingo'}</h2>
+      <p>${client?'Save the request, open it in Zingo and check the name before you approve it there. This version uses the Zcash test network, so send only test funds.':'Match the incoming shielded payment in Zingo with the accepted terms. This version uses the Zcash test network.'}</p>
+      ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p>`:client?'<p>'+(room.paymentNext?'Answer the new payment name above first. Then you can save a payment request.':'You can save a payment request once the freelancer adds a payment name above and you agree to it.')+'</p>':''}
+      <div class="step">${canRequest?`<button type="button" class="primary" data-export="request">${icon('download')}Save payment request</button>`:''}<button type="button" class="secondary" data-export="claim">Save accepted terms</button></div>
+      <p class="soft">${client?'In Zingo testnet History, review the request against your independently agreed destination.':'Open the incoming transfer in Zingo testnet History and compare the accepted terms.'} These private files contain the fee and job reference. No payment is automatic.</p>
+      <p class="soft">Payment and the client’s confirmation are separate. One does not prove the other.</p>
     </section>`;
   }
-  const mount=html=>{$('#work').innerHTML=html;};
+  // A page that opens with someone's colour carries it up into the header.
+  function mount(html){
+    const work=$('#work');
+    work.innerHTML=html;
+    const top=work.querySelector(':scope>:is(.person,.opening,.door)');
+    const hue=top?.matches('.person')?[...top.classList].find(c=>c.startsWith('hue-')):top?.matches('.opening')?'hue-amber':'';
+    $('.mast').className='mast'+(hue?' field '+hue:'')+(top?.matches('.door')?' is-door':'');
+    Look.fit(work);
+  }
+  const places=[['/profile','Profile','person'],['/jobs','Find work','work'],['/people','Find people','people'],['/post','Post a job','pen']];
+  function frame(section){
+    const p=UI.me?.profile, me={avatar:p?.avatar,name:p?.alias||'?'}, out=!UI.user;
+    for(const el of [$('#market'),$('.dock'),$('.me')])el.hidden=out;
+    document.body.classList.toggle('has-dock',!out);
+    if(out)return;
+    $('.me').innerHTML=Look.portrait(me);
+    $('#account strong').textContent=p?.alias||'No profile yet';
+    $('[data-account=picture]').hidden=!p;
+    $('[data-account=edit]').textContent=p?'Edit profile':'Create profile';
+    $('.dock').className='dock hue-'+Look.hue(me);
+    $('.dock').innerHTML=places.map(([to,label,name])=>'<button type="button" data-go="'+to+'">'+icon(name)+label+'</button>').join('');
+    mark('/'+(!section||section==='portfolio'?'profile':section));
+  }
+  function mark(place){
+    for(const button of document.querySelectorAll(':is(#market,.dock) [data-go]')){
+      if(button.dataset.go===place)button.setAttribute('aria-current','page');
+      else button.removeAttribute('aria-current');
+    }
+  }
   function go(to){
     if(to.startsWith('/proof/')){location.assign(to);return;}
     close();
     clearTimeout(timer);$('#feedback').textContent='';
-    if(location.pathname+location.hash!==to) history.pushState({},'',to);
+    if(location.pathname+location.search+location.hash!==to) history.pushState({},'',to);
     window.scrollTo(0,0);
     return render();
   }
@@ -131,12 +133,17 @@
     const ref=++revision;
     fileBundle=null;
     const [section,id]=location.pathname.split('/').slice(1);
-    $('.mast nav').hidden=$('#logout').hidden=!UI.user;
-    for(const button of document.querySelectorAll('nav [data-go]')){
-      if(button.dataset.go==='/'+(!section||section==='portfolio'?'profile':section))button.setAttribute('aria-current','page');
-      else button.removeAttribute('aria-current');
+    frame(section);
+    if(!UI.user){
+      document.querySelector('.cw-renew')?.remove();
+      const door=kept||section||/^\?(login|register)$/.test(location.search);
+      $('#tour').hidden=!!door;
+      $('#signin').hidden=!!door;
+      mount(door?Landing.access(kept||location.search==='?login'?'login':'register',kept):Landing.view());
+      document.title=door?'Your account · Workproof':'Workproof, a freelance marketplace paid in shielded Zcash';
+      return;
     }
-    if(!UI.user){document.querySelector('.cw-renew')?.remove();mount(auth(kept||location.search==='?login'?'login':'register'));return;}
+    $('#tour').hidden=$('#signin').hidden=true;
     try{
       let html;
       if(section==='jobs')html=id?await Jobs.detail(id):await Jobs.view();
@@ -154,10 +161,10 @@
         document.title=($('#work h1')?.textContent||'My profile')+' · Workproof';
       }
     }catch(error){
-      if(ref===revision)mount('<section class="g-empty"><h1>Couldn’t open this page</h1><p>'+esc(error.message)+'</p><button class="secondary" data-go="/profile">My profile</button></section>');
+      if(ref===revision)mount('<section class="page empty"><h1>Couldn’t open this page</h1><p>'+esc(error.message)+'</p><button class="secondary" data-go="/profile">My profile</button></section>');
     }
   }
-  window.UI={icon,avatar,esc,modal,close,toast,api,go,render,mount,refreshMe,settlement,
+  window.UI={icon,avatar,esc,modal,close,toast,api,go,render,mount,mark,refreshMe,settlement,
     editAvatar:()=>Identity.portrait(),editProfile:()=>Identity.edit(),user:null,me:null};
   document.addEventListener('click',async event=>{
     const btn=event.target.closest('button');
@@ -169,7 +176,9 @@
       try{await signIn('login',{handle:btn.dataset.demo,password:UI.demo.password});}
       catch(err){toast(err.message);btn.disabled=false;}
     }
-    if(btn.dataset.mode)mount(auth(btn.dataset.mode));
+    if(btn.dataset.mode){mount(Landing.access(btn.dataset.mode,kept));$('#access [aria-pressed=true]').focus();}
+    if(btn.dataset.scroll)document.getElementById(btn.dataset.scroll).scrollIntoView({behavior:'smooth'});
+    if(btn.dataset.account){$('#account').hidePopover();btn.dataset.account==='edit'?Identity.edit():Identity.portrait();}
     if(btn.id==='logout'){
       try{await api('/api/logout',{method:'POST'});location.replace('/');}catch(err){toast(err.message);}
     }
@@ -198,6 +207,6 @@
       if(UI.user)await refreshMe();
       await render();
       if(UI.user)void Confirmations.remind().catch(()=>{});
-    }catch(error){mount('<p class="fine">'+esc(error.message)+'</p>');}
+    }catch(error){mount('<p class="page empty" role="alert">'+esc(error.message)+'</p>');}
   })();
 })();

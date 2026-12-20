@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
-  <defs><clipPath id="disc"><circle cx="150" cy="150" r="150"/></clipPath></defs>
-  <g clip-path="url(#disc)" fill="#2c2032">
-    <circle cx="150" cy="150" r="150" fill="#86dabb"/>
+  <g fill="#2c2032">
     <path fill="#1852c6" stroke="#2c2032" stroke-width="5" d="M5 301Q29 242 96 224L123 191 203 185 229 221Q276 240 298 304Z"/>
     <path fill="#fff2cd" stroke="#2c2032" stroke-width="5" d="M193 137L198 211 137 261 133 208Q99 216 91 198L79 161Q68 149 81 131L85 104 115 63 206 101Z"/>
     <path fill="#ff9568" d="M87 103L112 87Q148 99 172 132L163 98 187 130Q160 65 124 70L89 85ZM191 154L196 204 140 229 134 208Z"/>

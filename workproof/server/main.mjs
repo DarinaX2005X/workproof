@@ -107,7 +107,7 @@ export async function createServer({dir=path.join(root,'.data'),demo=null}={}) {
     } catch(err){
       if(err.status===404 && !res.headersSent && req.method==='GET' && !req.url.startsWith('/api/') && req.headers.accept?.includes('text/html')){
         res.writeHead(404,{'Content-Type':mime['.html']});
-        res.end('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Page not found · Workproof</title><link rel="stylesheet" href="/style.css"><main class="width"><h1>Page not found</h1><p><a href="/">Open Workproof</a></p></main></html>');
+        res.end('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Page not found · Workproof</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/controls.css"><main class="page empty"><h1>Page not found</h1><a class="primary" href="/">Open Workproof</a></main></html>');
         return;
       }
       if(res.headersSent){res.destroy();return;}

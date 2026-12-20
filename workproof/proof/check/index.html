@@ -7,50 +7,53 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Check confirmed work · Workproof</title>
   <link rel="icon" href="/art/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/controls.css">
   <link rel="stylesheet" href="/proof/reader/reader.css">
+  <script defer src="/look.js"></script>
   <script type="module" src="check.mjs"></script>
 </head>
 <body>
-  <header><a href="/">Workproof</a><span>No account needed</span></header>
-  <main>
+  <header class="mast"><a class="brand" href="/"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M0 5L9 10 13 31H8ZM36 5L27 10 23 31H28ZM12.8 21L18 10 23.2 21 21.3 30 18 22 14.7 30Z"/></svg><span>Workproof</span></a><div class="mast-end"><span>No account needed</span></div></header>
+  <main class="page">
     <div class="intro">
       <h1>Check confirmed work</h1>
       <p>A freelancer sent you a file that says clients confirmed their work. Open it here. The file stays on this computer.</p>
     </div>
     <noscript>This page needs JavaScript to check signatures on your computer.</noscript>
     <p id="unsupported" hidden>This browser cannot check signatures. Use a current version of Chrome, Edge, Firefox or Safari.</p>
-    <div id="app" hidden>
-      <section id="open">
+    <div id="app" class="checker" hidden>
+      <section id="open" class="panel">
         <label for="file">The file you received</label>
         <input id="file" type="file" accept=".json,application/json">
         <p role="alert" id="error"></p>
         <div id="examples" hidden>
           <p>No file yet? Try one from the demo.</p>
           <div class="actions">
-            <button type="button" data-example="good">A file with three jobs</button>
-            <button type="button" data-example="changed">The same file with one line changed</button>
-            <button type="button" data-example="old">A file saved before the client withdrew</button>
+            <button type="button" class="secondary" data-example="good">A file with three jobs</button>
+            <button type="button" class="secondary" data-example="changed">The same file with one line changed</button>
+            <button type="button" class="secondary" data-example="old">A file saved before the client withdrew</button>
           </div>
         </div>
       </section>
       <section id="answer" hidden aria-live="polite" tabindex="-1"></section>
-      <section id="ask">
+      <section id="ask" class="panel">
         <h2>Is it really them sending it?</h2>
         <p>Anyone can forward a file. Send the freelancer a request, and the file they make for it can only come from the person who holds the confirmations. It works once, for 15 minutes.</p>
         <form id="request-form">
           <label for="audience">Your name or company, as the freelancer knows it</label>
           <input id="audience" type="text" maxlength="60" required>
-          <div class="actions"><button type="submit">Make a request</button></div>
+          <div class="actions"><button type="submit" class="primary">Make a request</button></div>
         </form>
         <div id="pending" hidden>
           <p id="deadline"></p>
           <label for="request">Send this text to the freelancer</label>
           <textarea id="request" rows="5" readonly></textarea>
-          <div class="actions"><button type="button" id="copy">Copy</button><button type="button" id="drop">Cancel this request</button></div>
+          <div class="actions"><button type="button" class="primary" id="copy">Copy</button><button type="button" class="plain" id="drop">Cancel this request</button></div>
           <p role="status" id="copied"></p>
         </div>
       </section>
-      <details>
+      <details class="limits">
         <summary>What this page can and cannot tell you</summary>
         <p>It checks that the words are exactly what the client signed, whether the client took them back, and whether several jobs come from the same client. It cannot tell you who a client is in real life, how good the work was, or whether anyone paid.</p>
         <p>To notice repeats and withdrawals later, this browser remembers codes of clients, lists and requests you checked. It does not keep the file.</p>

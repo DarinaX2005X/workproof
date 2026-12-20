@@ -15,16 +15,15 @@
 <script type="module" src="studio.mjs"></script>
 </head>
 <body>
-<header class="mast"><div class="width">
-<a class="brand" id="home" href="/"><img src="/art/mark.svg" alt="">Workproof</a>
+<header class="mast">
+<a class="brand" id="home" href="/"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M0 5L9 10 13 31H8ZM36 5L27 10 23 31H28ZM12.8 21L18 10 23.2 21 21.3 30 18 22 14.7 30Z"/></svg><span>Workproof</span></a>
 <nav aria-label="Use work records">
 <button data-tool="holder">My records</button>
 <button data-tool="issuer">Confirm work</button>
 <a href="/proof/reader/">Check work</a>
 </nav>
-<span class="offline">Local files · Testnet</span>
-</div></header>
-<main id="studio" class="width" tabindex="-1"><p>Opening the local record tools…</p></main>
+<div class="mast-end"><span class="soft">Local files · Testnet</span></div></header>
+<main id="studio" class="page" tabindex="-1"><p>Opening the local record tools…</p></main>
 <dialog id="discard" aria-labelledby="warning"><h2 id="warning">Leave unsaved changes?</h2>
 <p>Download the updated encrypted vault before leaving to keep your records and keys.</p>
 <div class="d-actions"><button id="stay" class="primary" autofocus>Stay here</button><button id="leave" class="secondary">Discard changes</button></div>
