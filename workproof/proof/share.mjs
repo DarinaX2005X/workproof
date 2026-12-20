@@ -251,7 +251,7 @@ export function explain({clients,findings,control,reason}) {
     lines.push(`Last word from the client: ${dated(good)}. Nothing counted here was withdrawn by then.`);
     lines.push(good.some(f => f.record.statement !== WORK_STATEMENT || moneyIn(f.record)) ?
       'A client mentions payment in their own words. This file is not evidence that anyone paid.' :
-      'The client confirms the work. This file is not evidence that anyone paid.');
+      'The client confirms the work. The fee and the payment stay private between the client and the freelancer.');
   }
   return {tone,headline,lines,control};
 }

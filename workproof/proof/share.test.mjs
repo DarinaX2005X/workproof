@@ -50,7 +50,7 @@ test('one file is readable without trusting the keys inside it',async () => {
   assert.equal(known.clients[0].jobs,2);
   assert.equal(known.reason,'verified');
   assert.equal(explain(known).headline,'2 jobs confirmed by Fennel Press');
-  assert.match(explain(known).lines.join(' '),/repeat work for one client.*not evidence that anyone paid/s);
+  assert.match(explain(known).lines.join(' '),/repeat work for one client.*payment stay private between the client and the freelancer/s);
   const again = await reviewShare(share,{request,trusted:trust(client.pins()),state:known.state});
   assert.equal(again.reason,'replay');
 

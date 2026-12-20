@@ -123,7 +123,7 @@ async function groups(findings, clients, controls = () => '', size = '') {
   const few = 3;
   return `<div class="clients">${parts.slice(0,few).join('')}</div>${parts.length > few ? `<details class="clients-rest"><summary>${parts.length - few} more</summary><div class="clients">${parts.slice(few).join('')}</div></details>` : ''}`;
 }
-const scope = '<details class="cw-scope"><summary>How this was checked</summary>' + hint('Your browser checked these signatures. The first time you see a client, you rely on this marketplace for which key is theirs. Your browser then remembers the key and warns you if it changes. A confirmation is about the work. It is not evidence that anyone paid.') + '</details>';
+const scope = '<details class="cw-scope"><summary>How this was checked</summary>' + hint('Your browser checked these signatures. The first time you see a client, you rely on this marketplace for which key is theirs. Your browser then remembers the key and warns you if it changes. A confirmation is about the work. The fee and the payment stay private between the client and the freelancer.') + '</details>';
 
 async function shownList(bundle, empty, size) {
   try {
