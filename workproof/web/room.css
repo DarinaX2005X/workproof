@@ -84,3 +84,6 @@
   .rm-layout :is(.rm-terms,.rm-version)>summary span {float:none;display:block;margin:4px 0 0 18px}
   .rm-review {gap:12px}
 }
+
+.rm-chat .jb-log{scrollbar-color:#ad8c65 transparent;mask-image:linear-gradient(transparent,black 13px);padding-top:13px}
+.rm-chat .jb-log ol{padding-top:14px}

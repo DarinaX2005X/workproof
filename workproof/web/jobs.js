@@ -365,11 +365,11 @@
       <strong>${m.role === self ? 'You' : e(partner)}</strong>${copy(m.text)}</li>`).join('');
     return `<section class="rm-chat jb-stack" aria-label="Private room">
       <h2>${UI.icon('lock')} Private room</h2>
-      ${hint('Only you and '+e(partner)+' can read this conversation.')}
+      ${hint('Visible to you and '+e(partner)+' in Workproof. Messages are stored on the local server.')}
       ${messages ? `<div class="jb-log" tabindex="0" role="region" aria-label="Conversation with ${e(partner)}"><ol>${messages}</ol></div>` :
         hint('Discuss the brief here. Changes to terms need a proposal.')}
       ${form('chat',area('text','Private message',2000,'',2)+submit('Send','secondary'))}
-      ${hint('Refresh to check for new messages.')}
+      ${hint('This room checks for updates while the tab is open.')}
     </section>`;
   }
 
@@ -403,6 +403,7 @@
           <div class="rm-scroll" tabindex="0" aria-label="Project scope">${copy(room.scope)}</div>
           <div class="rm-plan"><strong>${status}</strong> · All milestones reviewed together</div>
           <ol>${room.milestones.map(m => '<li>'+e(m)+'</li>').join('')}</ol>
+          ${room.paymentName ? '<p class="rm-plan">Private payment name · '+e(room.paymentName)+' · Recheck the destination in Zingo before payment.</p>' : ''}
           <div class="rm-assent">${assent('You',mine)}${assent(partner,theirs)}</div>
         </details>
         ${delivery(job,room,client)}
@@ -411,17 +412,24 @@
     </div>`;
   }
 
+  const applicationsCount = data => data.job.stage + ':' + data.applications.length;
   async function detail(id) {
     const data = await UI.api('/api' + path(id));
     const {job,room} = data;
     const owner = job.owner === UI.user.id;
+    if(location.pathname===path(id) && owner){
+      document.querySelectorAll('.mast nav [data-go]').forEach(b=>{
+        if(b.dataset.go==='/post')b.setAttribute('aria-current','page');
+        else b.removeAttribute('aria-current');
+      });
+    }
     const heading = `<div><h1>${e(job.title)}</h1>
       <p class="jb-credit">${e(job.skill)} · ${e(job.client)}</p></div>`;
     const brief = `<section class="jb-stack hire-brief">
       ${heading}${terms(job)}
       ${owner ? '<details><summary>Published brief</summary>'+copy(job.brief)+'</details>' : copy(job.brief)}
     </section>`;
-    return `<div class="jb-page jb-stack" data-jb-id="${e(job.id)}" data-jb-revision="${e(room?.revision)}">
+    return `<div class="jb-page jb-stack" data-jb-id="${e(job.id)}" data-jb-revision="${e(room?.revision)}" data-count="${applicationsCount(data)}">
       <div class="jb-bar">${link(owner ? '/post' : '/jobs', UI.icon('back') +
         (owner ? ' My postings' : ' Find work'))}${refresh}</div>
       ${room ? heading + workroom(data) :
@@ -477,6 +485,38 @@
       if (!page.hasAttribute('aria-busy')) refreshPage(page);
     }
   });
+
+  // Observe while visible. Never replace an active draft or a review in progress.
+  let observing = false;
+  async function observe() {
+    const page = document.querySelector('.jb-page[data-jb-id]');
+    if (!page || observing || document.hidden || page.hasAttribute('aria-busy') ||
+        document.querySelector('dialog[open]') || !UI.user) return;
+    observing = true;
+    try {
+      const data = await UI.api('/api/jobs/' + encodeURIComponent(page.dataset.jbId));
+      if (!page.isConnected || page.hasAttribute('aria-busy')) return;
+      const changed = applicationsCount(data) !== page.dataset.count ||
+        String(data.room?.revision ?? '') !== page.dataset.jbRevision;
+      if (!changed) return;
+      const button = page.querySelector('[data-jb-refresh]');
+      if (document.activeElement?.closest('form,dialog') || page.querySelector('details[open]') ||
+          [...page.querySelectorAll('input,textarea')].some(x=>x.value!==x.defaultValue)) {
+        if (button) {
+          button.textContent = 'Review updates';
+          button.className = 'secondary';
+          button.setAttribute('aria-live','polite');
+        }
+        return;
+      }
+      await refreshPage(page);
+    } catch {
+      const button=page.querySelector('[data-jb-refresh]');
+      if(button)button.textContent='Retry refresh';
+    } finally { observing=false; }
+  }
+  setInterval(observe, 12000);
+  document.addEventListener('visibilitychange', observe);
 
   // A concurrent message can invalidate the revision during a long delivery.
   // Preserve unsent fields across refreshes in this room only, never on disk.

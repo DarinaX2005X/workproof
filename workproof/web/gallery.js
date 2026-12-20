@@ -19,11 +19,15 @@
       <span class="g-client">${visibility(p)}</span></button>`;
   }
 
-  function view() {
+  async function view() {
     const {profile:p, projects} = UI.me;
     if (!p) return `<section class="g-empty"><h1>Create your profile</h1>
       <p>Choose a pseudonym and tell clients what you do.</p>
       ${action("editProfile","Create profile","primary")}</section>`;
+    const {jobs}=await UI.api('/api/jobs');
+    const accepted=jobs.filter(job=>job.applied && job.stage==='accepted');
+    const active=jobs.filter(job=>(job.applied || job.owner===UI.user.id) && !['open','closed','accepted'].includes(job.stage));
+    const activity=[...active,...accepted];
     const camera = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
       <path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/>
       <circle cx="12" cy="13" r="4"/></svg>`;
@@ -49,6 +53,14 @@
       ${projects.length ? `<div class="g-grid">${projects.map(card).join("")}</div>`
         : `<section class="g-empty"><h2>What have you made?</h2>
           <p>Add a project with text, an image or a video. You decide when to show it on your profile.</p></section>`}
+      ${activity.length ? `<section class="g-history">
+        <h2>Your contracts</h2>
+        <p>Private to your account. Client acceptance records delivery. Check payment separately in Zingo.</p>
+        ${activity.map(job=>`<button class="g-contract" data-go="/jobs/${esc(job.id)}">
+          <span><b>${esc(job.title)}</b><small>${job.owner===UI.user.id?'Your posting':esc(job.client)}</small></span>
+          <span>${({hired:"Agree terms",agreed:"In progress",submitted:"Delivery in review",revision:"Changes requested",accepted:"Delivery accepted"})[job.stage]}</span>
+          ${UI.icon('chevron')}</button>`).join('')}
+      </section>` : ''}
     </div>`;
   }
 

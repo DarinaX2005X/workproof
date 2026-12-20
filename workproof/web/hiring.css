@@ -70,3 +70,12 @@
   .hire-choice .primary,.hire-pitch .jb-form .primary {width:100%}
   .hire-pitch .jb-person h2 {font-size:26px}
 }
+
+@media(min-width:841px) and (max-height:880px){
+ .jb-page:has(.hire-client){margin-top:18px;gap:12px}
+ .hire-client .hire-brief{row-gap:7px}
+ .hire-client .hire-review{margin-top:16px;gap:7px}
+ .hire-compare{margin-top:7px}
+ .hire-candidate{padding:21px 25px;gap:11px}
+ .hire-client .hire-brief h1{font-size:clamp(36px,3.6vw,49px)}
+}

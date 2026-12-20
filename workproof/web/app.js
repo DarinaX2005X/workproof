@@ -77,7 +77,10 @@
     const terms={chain:'test',title:job.title,amountZat:BigInt(whole+fraction.padEnd(8,'0')).toString(),memo:'WP1:'+room.locator};
     const client=UI.user.id===room.client;
     const canRequest=client && /^[a-z0-9]{1,62}$/.test(name);
-    fileBundle={claim:{...terms,kind:'workproof.acceptance.v1',accepted:true},request:canRequest?{...terms,kind:'workproof.request.v1',name}:null};
+    if(BigInt(terms.amountZat)>2100000000000000n || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(job.title)){
+      return '<p role="alert">These terms do not fit a Zingo testnet request. No payment file was created.</p>';
+    }
+    fileBundle={id:job.id,claim:{...terms,kind:'workproof.acceptance.v1',accepted:true},request:canRequest?{...terms,kind:'workproof.request.v1',name}:null};
     return `<section class="payment">
       <h3>Zingo PC · Testnet</h3>
       <p>${client?'Review the recipient in Zingo before sending any test funds.':'Match the incoming shielded payment in Zingo with the accepted terms.'}</p>
@@ -90,6 +93,7 @@
   function go(to){
     if(to==='/proof/reader/'){location.assign(to);return;}
     close();
+    clearTimeout(timer);$('#feedback').textContent='';
     if(location.pathname!==to) history.pushState({},'',to);
     window.scrollTo(0,0);
     return render();
@@ -103,13 +107,13 @@
       if(button.dataset.go==='/'+(!section||section==='portfolio'?'profile':section))button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
     }
-    if(!UI.user){mount(auth());return;}
+    if(!UI.user){mount(auth(location.search==='?login'?'login':'register'));return;}
     try{
       let html;
       if(section==='jobs')html=id?await Jobs.detail(id):await Jobs.view();
       else if(section==='post')html=await Jobs.post();
       else if(section==='people')html=id?await People.detail(id):await People.view();
-      else html=section==='portfolio'&&id?Gallery.detail(id):Gallery.view();
+      else html=section==='portfolio'&&id?Gallery.detail(id):await Gallery.view();
       if(ref===revision){
         mount(html);
         document.title=($('#work h1')?.textContent||'My profile')+' · Workproof';
@@ -129,7 +133,7 @@
     if(btn.id==='logout'){
       try{await api('/api/logout',{method:'POST'});location.replace('/');}catch(err){toast(err.message);}
     }
-    if(btn.dataset.export && fileBundle?.[btn.dataset.export]){
+    if(btn.dataset.export && fileBundle?.[btn.dataset.export] && btn.closest('[data-jb-id]')?.dataset.jbId===fileBundle.id){
       const link=document.createElement('a');
       link.href=URL.createObjectURL(new Blob([JSON.stringify(fileBundle[btn.dataset.export],null,2)],{type:'application/json'}));
       link.download='workproof-'+btn.dataset.export+'.json';link.click();
