@@ -14,10 +14,9 @@ import Utils from "../../utils/utils";
 import { isSameZnsAlias } from "../../utils/zns";
 import { describeSendRoute } from "../../rpc/components/mixnetPresenter";
 import { parseZcashURITargets, ZcashURITarget } from "../../utils/uris";
-import SendManyJsonType from "./components/SendManyJSONType";
 import ToAddrBox from "./components/ToAddrBox";
 import SendConfirmModal from "./components/SendConfirmModal";
-import { rowCarriesSomething, toZats, useSendFlow, ZATS_PER_ZEC } from "./useSendFlow";
+import { rowCarriesSomething, toZats, useSendFlow, ZATS_PER_ZEC, type SendTransaction } from "./useSendFlow";
 import RecipientStatusType from "./components/RecipientStatusType";
 import { ContextApp } from "../../context/ContextAppState";
 
@@ -41,7 +40,7 @@ import { useDiscreet } from "../common/useDiscreet";
 const MARGINAL_FEE_ZATS: number = 5_000;
 
 type SendProps = {
-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
+  sendTransaction: SendTransaction;
   setSendPageState: (sendPageState: SendPageStateClass) => void;
   /** Files the recipient under a name, without leaving the screen. */
   addAddressBookEntry: (
@@ -398,6 +397,8 @@ const Send: React.FC<SendProps> = ({ sendTransaction, setSendPageState, addAddre
         closeModal={flow.closeModal}
         znsChecks={flow.znsChecks}
         goneNames={flow.goneNames}
+        stoppedName={flow.stoppedName}
+        nameWait={flow.nameWait}
         modalIsOpen={modalIsOpen}
         clearToAddrs={clearToAddrs}
         sendFee={sendFee}

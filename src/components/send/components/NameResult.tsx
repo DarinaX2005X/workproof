@@ -3,6 +3,7 @@ import cstyles from "../../common/Common.module.css";
 import Utils from "../../../utils/utils";
 import { isZnsAlias, resolveZnsAlias } from "../../../utils/zns";
 import { ServerChainNameEnum } from "../../appstate";
+import { useI18n } from "../../../i18n/i18n";
 
 /** How long the field waits after the last keystroke before it looks a name up. */
 export const NAME_LOOKUP_MS = 700;
@@ -25,7 +26,9 @@ export type NameLookup =
   | { kind: "loading"; name: string }
   | { kind: "found"; name: string; address: string }
   | { kind: "missing"; name: string }
-  | { kind: "failed"; name: string };
+  | { kind: "failed"; name: string }
+  /** Registered, but not payable by name: the registration ran out, or its record is unclear. */
+  | { kind: "refused"; name: string; why: "expired" | "unclear" };
 
 type NameResultProps = {
   lookup: Exclude<NameLookup, { kind: "none" }>;
@@ -36,6 +39,7 @@ type NameResultProps = {
 
 /** The name being looked up under the recipient field, which a found one lets the user pick. */
 const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick }) => {
+  const { t } = useI18n();
   const line =
     lookup.kind === "loading"
       ? "Looking it up…"
@@ -43,8 +47,10 @@ const NameResult: React.FC<NameResultProps> = ({ lookup, contact, onPick }) => {
         ? "No one has this name yet. Check the spelling."
         : lookup.kind === "failed"
           ? "Could not look the name up right now. Try again in a moment."
-          : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}`;
-  const tone = lookup.kind === "missing" || lookup.kind === "failed" ? cstyles.red : cstyles.sublight;
+          : lookup.kind === "refused"
+            ? t(`zns-check.stop-${lookup.why}`, { name: lookup.name })
+            : `${contact ? `Your contact ${contact}` : "Not in your contacts"} · ${Utils.trimToSmall(lookup.address, 6)}`;
+  const tone = lookup.kind === "found" || lookup.kind === "loading" ? cstyles.sublight : cstyles.red;
   const body = (
     <>
       <div>{lookup.name}</div>
@@ -100,7 +106,9 @@ export function useNameLookup(nameQuery: string, chain: ServerChainNameEnum | ""
           ? { kind: "found", name: nameQuery, address: result.address }
           : result.reason === "network"
             ? { kind: "failed", name: nameQuery }
-            : { kind: "missing", name: nameQuery },
+            : result.reason === "expired" || result.reason === "ambiguous"
+              ? { kind: "refused", name: nameQuery, why: result.reason === "expired" ? "expired" : "unclear" }
+              : { kind: "missing", name: nameQuery },
       );
     }, NAME_LOOKUP_MS);
     return () => {

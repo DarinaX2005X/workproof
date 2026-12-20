@@ -1,4 +1,4 @@
-import { recheckZnsContacts } from "./recheckZnsContacts";
+import { namePins, recheckZnsContacts } from "./recheckZnsContacts";
 import { AddressBookEntryClass, ServerChainNameEnum, ToAddrClass, ZEC_SWAP_CHAIN } from "../appstate";
 
 jest.mock("../../electronBridge");
@@ -73,5 +73,51 @@ describe("recheckZnsContacts", () => {
     const resolve = jest.fn(async () => ({ ok: true as const, address: "u1old" }));
     await recheckZnsContacts([row("u1old"), row("u1old")], [pepe], MAIN, resolve);
     expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks a name typed in the form up again, though it is no contact", async () => {
+    const toaddr = row("u1shown", "alice.zcash");
+    const result = await recheckZnsContacts([toaddr], [], MAIN, async () => ({ ok: true, address: "u1now" }));
+    expect(result.checks[toaddr.id]).toEqual({
+      kind: "changed",
+      alias: "alice.zcash",
+      previous: "u1shown",
+      typed: true,
+    });
+    expect(result.moved).toEqual([{ id: toaddr.id, alias: "alice.zcash", address: "u1now" }]);
+  });
+
+  it("calls an answer from a stalled registry unchecked, and still shows a change it knows of", async () => {
+    const at = (syncedHeight: number, address = "u1old") =>
+      recheckZnsContacts([row("u1old")], [pepe], MAIN, async () => ({ ok: true, address, syncedHeight }), 10, 100);
+    expect(Object.values((await at(98)).checks)).toEqual([]);
+    expect(Object.values((await at(97)).checks)).toEqual([{ kind: "unchecked", alias: "pepe.zec" }]);
+    expect(Object.values((await at(97, "u1new")).checks)).toMatchObject([{ kind: "changed" }]);
+  });
+
+  it("stops the payment for an expired name and for an unclear record", async () => {
+    for (const [reason, key] of [
+      ["expired", "zns-check.stop-expired"],
+      ["ambiguous", "zns-check.stop-unclear"],
+    ] as const) {
+      const result = await recheckZnsContacts([row("u1old")], [pepe], MAIN, async () => ({ ok: false, reason }));
+      expect(result.stopped).toEqual({ key, params: { name: "pepe.zec" } });
+    }
+  });
+});
+
+describe("namePins", () => {
+  it("pins every recipient reached by name to the address shown, and no plain address", () => {
+    const contact = row("u1old");
+    const typed = row("u1shown", "Alice.zcash");
+    const moved = row("u1new", "pepe.zcash");
+    const pins = namePins([contact, typed, moved, row("u1bob"), row("u1plain")], [pepe, bob], MAIN, {
+      [typed.id]: { kind: "unchecked", alias: "Alice.zcash" },
+    });
+    expect(pins).toEqual([
+      { alias: "pepe.zec", name: "pepe", address: "u1old", unchecked: false },
+      { alias: "Alice.zcash", name: "alice", address: "u1shown", unchecked: true },
+      { alias: "pepe.zec", name: "pepe", address: "u1new", unchecked: false },
+    ]);
   });
 });

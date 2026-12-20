@@ -351,7 +351,11 @@ const AddressBook: React.FC<AddressBookProps> = ({
               ? t("addressbook.zns-failed")
               : result.reason === "unsupported-chain"
                 ? t("addressbook.zns-unsupported")
-                : t("addressbook.zns-invalid");
+                : result.reason === "expired"
+                  ? t("zns-check.stop-expired", { name: address })
+                  : result.reason === "ambiguous"
+                    ? t("zns-check.stop-unclear", { name: address })
+                    : t("addressbook.zns-invalid");
         return { _addressError: error, _addressKind: undefined, _isZns: false };
       }
       // By the name, not the text: the same registration through the other suffix is the same contact.

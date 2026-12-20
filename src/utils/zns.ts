@@ -1,8 +1,9 @@
 // Zcash Names Service (ZNS) — renderer-side client.
 //
 // The actual network call is made by the main process via the "zns:resolve"
-// IPC handler (which uses the `zcashname-sdk` package). The renderer cannot
-// do it directly because:
+// IPC handler, which downloads the registry's whole list of names and looks the
+// name up here, so the registry never learns who is being paid (see
+// public/workproof-zns.cjs). The renderer cannot do it directly because:
 //   - the production CSP forbids `connect-src` to external hosts
 //   - cross-origin fetch from `file://` is blocked by CORS
 //   - MAS / Flatpak sandboxes grant network at the app level (main process)
@@ -35,8 +36,9 @@ type CacheEntry = { address: string | null; expiresAt: number };
 const cache: Map<string, CacheEntry> = new Map();
 
 export type ZnsResolveResult =
-  | { ok: true; address: string }
-  | { ok: false; reason: "not-found" | "network" | "unsupported-chain" | "invalid-name" };
+  /** `syncedHeight` is the block the registry had read when it answered. */
+  | { ok: true; address: string; syncedHeight?: number }
+  | { ok: false; reason: "not-found" | "network" | "unsupported-chain" | "invalid-name" | "expired" | "ambiguous" };
 
 /** True if `s` looks like a ZNS alias (e.g. "alice.zcash" or "alice.zec"). */
 export function isZnsAlias(s: string): boolean {
@@ -106,7 +108,9 @@ export async function resolveZnsAlias(
     return cached.address ? { ok: true, address: cached.address } : { ok: false, reason: "not-found" };
   }
 
-  const result: ZnsResolveResult = await ipcRenderer.invoke("zns:resolve", bare, chain);
+  const result: ZnsResolveResult = fresh
+    ? await ipcRenderer.invoke("zns:resolve", bare, chain, true)
+    : await ipcRenderer.invoke("zns:resolve", bare, chain);
 
   // Cache successful resolutions and not-found (negative caching), but NOT
   // network / unsupported-chain errors — those should retry next call.

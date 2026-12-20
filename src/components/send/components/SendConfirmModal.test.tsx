@@ -14,6 +14,7 @@ import {
   ValueTransferStatusEnum,
 } from "../../appstate";
 import { UNKNOWN_MIXNET_VIEW } from "../../../rpc/components/mixnetPresenter";
+import { PaymentStopped } from "../../workproof/guard";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const buttonStyles = require("../../ui/Button.module.css");
 
@@ -673,6 +674,67 @@ describe("SendConfirmModal with several recipients", () => {
     // The transparent recipient, and the batch it drags down with it.
     await waitFor(() => expect(screen.getAllByText("Deshielded")).toHaveLength(2));
     expect(screen.getByText("Private")).toBeInTheDocument();
+  });
+});
+
+describe("The last check of a ZNS name", () => {
+  beforeEach(() => {
+    (native.parse_address as jest.Mock).mockReset();
+    ipcRenderer.invoke.mockImplementation(async (channel: string) => channel === "spend:authorize");
+  });
+  const send = () => fireEvent.click(screen.getByRole("button", { name: "Confirm & send" }));
+
+  it("says why the payment stopped, that nothing was sent, and offers no second try from here", async () => {
+    const closeModal = jest.fn();
+    const clearToAddrs = jest.fn();
+    const sendTransaction = jest
+      .fn()
+      .mockRejectedValue(new PaymentStopped("zns-check.stop-address", { name: "alice.zcash" }));
+    render(<SendConfirmModal {...makeProps({ sendTransaction, closeModal, clearToAddrs })} />);
+    send();
+    expect(await screen.findByText(/alice.zcash now leads to a different address/)).toBeInTheDocument();
+    expect(screen.getByText("Nothing was sent.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm & send" })).not.toBeInTheDocument();
+    expect(clearToAddrs).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Send" }));
+    expect(closeModal).toHaveBeenCalled();
+  });
+
+  it("shows what it waits for while the send is held, and the usual progress afterwards", async () => {
+    const props = makeProps({ sendTransaction: () => new Promise(() => undefined) });
+    const { rerender } = render(<SendConfirmModal {...props} />);
+    send();
+    await screen.findByText(/Step 1 of 4/);
+    rerender(<SendConfirmModal {...props} nameWait={{ key: "zns-check.wait-behind", params: { height: 120 } }} />);
+    expect(screen.getByText("Waiting for the name registry to reach block 120.")).toBeInTheDocument();
+    expect(screen.getByText("Nothing has been sent yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(<SendConfirmModal {...props} />);
+    expect(screen.queryByText("Nothing has been sent yet.")).not.toBeInTheDocument();
+  });
+
+  it("offers no send for a name that cannot be paid", () => {
+    render(
+      <SendConfirmModal
+        {...makeProps()}
+        stoppedName={{ key: "zns-check.stop-expired", params: { name: "alice.zcash" } }}
+      />,
+    );
+    expect(screen.getByText(/registration of alice.zcash has expired/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm & send" })).not.toBeInTheDocument();
+  });
+
+  it("does not call a typed name a saved contact when it moved", () => {
+    const props = makeProps({ toaddr: { to: "u1newaddress", znsAlias: "alice.zcash" } });
+    const { id } = props.sendPageState.toaddrs[0];
+    render(
+      <SendConfirmModal
+        {...props}
+        znsChecks={{ [id]: { kind: "changed", alias: "alice.zcash", previous: "u1before", typed: true } }}
+      />,
+    );
+    expect(screen.getByText("Address shown before")).toBeInTheDocument();
+    expect(screen.queryByText("Saved in contacts")).not.toBeInTheDocument();
   });
 });
 

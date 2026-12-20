@@ -176,7 +176,7 @@ test("typing shares one list for a minute, and a fresh lookup downloads another"
   let time = 1000000;
   const resolve = createResolver({ fetcher: f.fetcher, now: () => time });
   assert.deepEqual(await Promise.all([resolve("fictional", "test"), resolve("nobody", "test")]), [
-    { ok: true, address }, { ok: false, reason: "not-found" },
+    { ok: true, address, syncedHeight: 50 }, { ok: false, reason: "not-found" },
   ]);
   time += 59000;
   await resolve("neighbour", "test");

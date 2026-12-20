@@ -1,4 +1,4 @@
-import type { SendGuard } from "../components/workproof/guard";
+import { PaymentStopped, type SendGuard } from "../components/workproof/guard";
 import {
   TotalBalanceClass,
   ValueTransferClass,
@@ -1166,11 +1166,13 @@ export default class RPC {
     // sending
     let sendError: string = "";
     let sendTxids: string = "";
+    // Stopped by the guard, so nothing was broadcast: the caller says why.
+    let stopped: PaymentStopped | undefined;
     await this.withSyncStopped(async () => {
       try {
         // creating the propose
-        if (guard) await guard.beforeProposal(sendJson, this.currentWallet);
-        const proposeStr: string = guard
+        if (guard?.beforeProposal) await guard.beforeProposal(sendJson, this.currentWallet);
+        const proposeStr: string = guard?.token
           ? await native.send(JSON.stringify(sendJson), guard.token)
           : await native.send(JSON.stringify(sendJson));
         if (!proposeStr) {
@@ -1186,7 +1188,7 @@ export default class RPC {
           if (!sendError) {
             // creating the transaction
             if (guard) await guard.beforeConfirmation(sendJson, this.currentWallet, proposeJSON.fee);
-            const sendStr: string = guard ? await native.confirm(guard.token) : await native.confirm();
+            const sendStr: string = guard?.token ? await native.confirm(guard.token) : await native.confirm();
             if (!sendStr) {
               console.error("Internal Error confirm");
               sendError = "Internal RPC Error: confirm";
@@ -1203,12 +1205,16 @@ export default class RPC {
           }
         }
       } catch (error) {
+        if (error instanceof PaymentStopped) stopped = error;
         console.error(`Critical Error send ${error}`);
         sendError = `Error: send ${error}`;
       } finally {
-        if (guard && !sendTxids) await native.clear_proposal(guard.token);
+        if (guard?.token && !sendTxids) await native.clear_proposal(guard.token);
+        else if (stopped) await native.clear_proposal();
       }
     });
+
+    if (stopped) throw stopped;
 
     if (sendTxids) {
       return sendTxids;

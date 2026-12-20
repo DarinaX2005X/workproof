@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { AddressKindEnum, ServerChainNameEnum, ToAddrClass } from "../appstate";
 import { MAX_RECIPIENTS } from "../appstate/classes/SendPageStateClass";
 import { ContextApp } from "../../context/ContextAppState";
-import { native } from "../../electronBridge";
+import { ipcRenderer, native } from "../../electronBridge";
 import { useI18n } from "../../i18n/i18n";
 import Utils from "../../utils/utils";
 import { userFacingError } from "../../utils/userFacingError";
@@ -10,7 +10,8 @@ import { scanPending } from "../../utils/scanPending";
 import SendManyJsonType from "./components/SendManyJSONType";
 import RecipientStatusType from "./components/RecipientStatusType";
 import { recipientsToSendManyJSON } from "./components/getSendManyJSON";
-import { recheckZnsContacts, ZnsCheckType } from "./recheckZnsContacts";
+import { namePins, recheckZnsContacts, ZnsCheckType } from "./recheckZnsContacts";
+import { createNameGuard, PaymentStopped, type Notice, type SendGuard } from "../workproof/guard";
 
 export const ZATS_PER_ZEC: number = 10 ** 8;
 
@@ -94,14 +95,20 @@ async function calculateSendFee(toaddrs: ToAddrClass[]): Promise<{ fee: number; 
 // choice — so Send waits for one or the other.
 export const rowCarriesSomething = (r: ToAddrClass): boolean => r.amount > 0 || !!(r.memo || r.memoReplyTo);
 
+/** A send, with what has to be asked again before it is broadcast, if anything. */
+export type SendTransaction = (sendJson: SendManyJsonType[], guard?: SendGuard) => Promise<string>;
+
 type SendFlowArgs = {
+  /** Runs before each fee quote. A refusal is shown in place of the fee. */
   beforeQuote?: (outputs: SendManyJsonType[]) => Promise<void>;
+  /** Changed to ask for the quote again. */
+  quoteAttempt?: number;
   rows: ToAddrClass[];
   /** Each row's own verdict, keyed by the row's id. */
   rowStatuses: { [id: number]: RecipientStatusType };
   /** Hands back the rows a ZNS name moved. */
   replaceRows: (rows: ToAddrClass[]) => void;
-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
+  sendTransaction: SendTransaction;
   followZnsAlias: (chain: ServerChainNameEnum, alias: string, address: string) => void;
 };
 
@@ -111,9 +118,17 @@ type SendFlowArgs = {
  * confirmation, and the send itself. The Send screen and the Dashboard's Quick
  * send both run through it, with the same confirmation.
  */
-export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, followZnsAlias, beforeQuote }: SendFlowArgs) {
+export function useSendFlow({
+  rows,
+  rowStatuses,
+  replaceRows,
+  sendTransaction,
+  followZnsAlias,
+  beforeQuote,
+  quoteAttempt = 0,
+}: SendFlowArgs) {
   const { t } = useI18n();
-  const { totalBalance, currentWallet, addressBook, mixnetView } = useContext(ContextApp);
+  const { totalBalance, currentWallet, addressBook, mixnetView, info } = useContext(ContextApp);
   const serverChainName: ServerChainNameEnum = currentWallet
     ? currentWallet.chain_name
     : ServerChainNameEnum.mainChainName;
@@ -128,6 +143,9 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   const [checkingNames, setCheckingNames] = useState<boolean>(false);
   const [znsChecks, setZnsChecks] = useState<{ [id: number]: ZnsCheckType }>({});
   const [goneNames, setGoneNames] = useState<string[]>([]);
+  const [stoppedName, setStoppedName] = useState<Notice | undefined>(undefined);
+  // What the check right before the broadcast is waiting for, if it has to.
+  const [nameWait, setNameWait] = useState<Notice | undefined>(undefined);
 
   // Asked about the first recipient whose address the wallet recognises: what
   // can be sent depends on where it goes, since a transparent destination
@@ -197,7 +215,8 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   // whether it is filled or not, so typing a memo changes nothing. Keyed on the
   // whole batch it did, and the fee blinked out and back on every keystroke.
   const feeQuoteKey: string = JSON.stringify(rows.map((r: ToAddrClass) => [r.to, r.amount]));
-  const quoteFailure = beforeQuote ? t("workproof.expired") : "";
+  const latestT = useRef(t);
+  latestT.current = t;
   const latestToaddrs = useRef<ToAddrClass[]>(rows);
   latestToaddrs.current = rows;
   useEffect(() => {
@@ -209,14 +228,15 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
       if (beforeQuote) {
         try {
           await beforeQuote(recipientsToSendManyJSON(latestToaddrs.current));
-        } catch {
-          if (!cancelled) setSendFeeError(quoteFailure);
+        } catch (error) {
+          const notice: Notice = error instanceof PaymentStopped ? error.notice : { key: "workproof.expired" };
+          if (!cancelled) setSendFeeError(latestT.current(notice.key, notice.params));
           return;
         }
         if (cancelled) return;
       }
       let { fee, error } = await calculateSendFee(latestToaddrs.current);
-      for (let wait = 0; !beforeQuote && error && wait < FEE_SCAN_WAITS && !cancelled && (await scanPending()); wait++) {
+      for (let wait = 0; error && wait < FEE_SCAN_WAITS && !cancelled && (await scanPending()); wait++) {
         await new Promise((resolve) => setTimeout(resolve, FEE_SCAN_WAIT_MS));
         if (cancelled) return;
         ({ fee, error } = await calculateSendFee(latestToaddrs.current));
@@ -229,7 +249,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [feeQuoteKey, quotable, beforeQuote, quoteFailure]);
+  }, [feeQuoteKey, quotable, beforeQuote, quoteAttempt]);
 
   const resetQuote = () => {
     setSendFee(0);
@@ -256,16 +276,25 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   /** Ready, and the mixnet does not hold sends back. */
   const canReview: boolean = canSend && !mixnetView.sendBlocked;
 
-  // A contact saved from a ZNS name holds where the name pointed then. The
-  // name is asked again here, so a payment follows the owner to a new address
-  // and the confirmation says it did; a name nobody holds any more stops it.
+  // A contact saved from a ZNS name holds where the name pointed then, and a
+  // name typed in the form where it pointed when it was typed. The name is
+  // asked again here, so a payment follows the owner to a new address and the
+  // confirmation says it did; a name nobody holds any more stops it.
   const openModal = async () => {
     setCheckingNames(true);
-    const { checks, moved, gone } = await recheckZnsContacts(rows, addressBook, serverChainName);
+    const { checks, moved, gone, stopped } = await recheckZnsContacts(
+      rows,
+      addressBook,
+      serverChainName,
+      undefined,
+      undefined,
+      info.latestBlock,
+    );
     setCheckingNames(false);
     // The confirmation says so in place of the review, and offers no send.
     setGoneNames(gone);
-    if (gone.length > 0) {
+    setStoppedName(stopped);
+    if (gone.length > 0 || stopped) {
       setModalIsOpen(true);
       return;
     }
@@ -292,7 +321,20 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
       const check = znsChecks[toaddr.id];
       return check?.kind === "changed" ? [{ alias: check.alias, address: toaddr.to }] : [];
     });
-    const txids = await sendTransaction(sendJson);
+    // Whoever is paid by name is looked up once more when the transaction is
+    // ready to go out. A payment to plain addresses has nothing to ask.
+    const pins = namePins(rows, addressBook, serverChainName, znsChecks);
+    const txids =
+      pins.length === 0
+        ? await sendTransaction(sendJson)
+        : await sendTransaction(
+            sendJson,
+            createNameGuard(pins, {
+              height: info.latestBlock,
+              ask: (names, minHeight) => ipcRenderer.invoke("zns:lookup", { chain: serverChainName, names, minHeight }),
+              onWait: setNameWait,
+            }),
+          );
     if (txids) followed.forEach(({ alias, address }) => followZnsAlias(serverChainName, alias, address));
     return txids;
   };
@@ -320,6 +362,8 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
     closeModal,
     znsChecks,
     goneNames,
+    stoppedName,
+    nameWait,
     sendAndFollowNames,
   };
 }

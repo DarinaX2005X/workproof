@@ -908,4 +908,98 @@ describe("Send to a contact saved from a ZNS name", () => {
     await waitFor(() => expect(lastSendConfirmModalProps().goneNames).toHaveLength(1));
     expect(lastSendConfirmModalProps().modalIsOpen).toBe(true);
   });
+
+  // The last look at the name, between the proposal and the broadcast.
+  const lastLook = (found: unknown) =>
+    (ipcRenderer.invoke as jest.Mock).mockImplementation(async (channel: string, input: any) =>
+      channel === "zns:lookup"
+        ? { ok: true, observedAt: Date.now(), syncedHeight: input.minHeight + 1, names: { pepe: found } }
+        : undefined,
+    );
+  const guardOf = async (answer: unknown) => {
+    const { sendTransaction } = await readyToSend(answer);
+    fireEvent.click(screen.getByRole("button", { name: /Review & send/ }));
+    await waitFor(() => expect(lastSendConfirmModalProps().modalIsOpen).toBe(true));
+    const { sendTransaction: confirm, sendPageState } = lastSendConfirmModalProps();
+    await act(async () => {
+      await confirm([]);
+    });
+    const guard = sendTransaction.mock.calls[0][1];
+    return { guard, outputs: [{ address: sendPageState.toaddrs[0].to, amount: 5 * 10 ** 7 }] };
+  };
+
+  it("hands the send a last look at the name, which passes while it leads to the same address", async () => {
+    const { guard, outputs } = await guardOf({ ok: true, address: "u1old" });
+    lastLook({ ok: true, address: "u1old" });
+    await act(async () => {
+      await expect(guard.beforeConfirmation(outputs, null)).resolves.toBeUndefined();
+    });
+    expect(ipcRenderer.invoke).toHaveBeenLastCalledWith("zns:lookup", {
+      chain: ServerChainNameEnum.mainChainName,
+      names: ["pepe"],
+      minHeight: 0,
+    });
+  });
+
+  it("stops the send when the name moved after the confirmation opened", async () => {
+    const { guard, outputs } = await guardOf({ ok: true, address: "u1old" });
+    lastLook({ ok: true, address: "u1thief" });
+    await act(async () => {
+      await expect(guard.beforeConfirmation(outputs, null)).rejects.toMatchObject({
+        notice: { key: "zns-check.stop-address", params: { name: "pepe.zec" } },
+      });
+    });
+  });
+
+  it("keeps an agreed unchecked payment possible while the registry is down", async () => {
+    const { guard, outputs } = await guardOf({ ok: false, reason: "network" });
+    (ipcRenderer.invoke as jest.Mock).mockResolvedValue({ ok: false, reason: "network" });
+    await act(async () => {
+      await expect(guard.beforeConfirmation(outputs, null)).resolves.toBeUndefined();
+    });
+  });
+
+  it("offers no send for a name whose registration expired", async () => {
+    await readyToSend({ ok: false, reason: "expired" });
+    fireEvent.click(screen.getByRole("button", { name: /Review & send/ }));
+    await waitFor(() =>
+      expect(lastSendConfirmModalProps().stoppedName).toEqual({
+        key: "zns-check.stop-expired",
+        params: { name: "pepe.zec" },
+      }),
+    );
+  });
+});
+
+describe("Send to a plain address", () => {
+  it("asks no registry and sends exactly as before", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ipcRenderer } = require("../../electronBridge");
+    (ipcRenderer.invoke as jest.Mock).mockClear();
+    (native.get_spendable_balance_with_address as jest.Mock).mockResolvedValue(
+      JSON.stringify({ spendable_balance: 2 * 10 ** 8 }),
+    );
+    (native.send as jest.Mock).mockResolvedValue(JSON.stringify({ fee: 10_000 }));
+    const sendTransaction = jest.fn().mockResolvedValue("txid1");
+    render(
+      <Send
+        sendTransaction={sendTransaction}
+        setSendPageState={jest.fn()}
+        addAddressBookEntry={jest.fn()}
+        followZnsAlias={jest.fn()}
+      />,
+      {
+        contextOverrides: {
+          sendPageState: stateWith({ to: "u1plain", amount: 0.5 }),
+          currentWallet: { chain_name: ServerChainNameEnum.mainChainName } as any,
+        },
+      },
+    );
+    const outputs = [{ address: "u1plain", amount: 5 * 10 ** 7 }];
+    await act(async () => {
+      await lastSendConfirmModalProps().sendTransaction(outputs);
+    });
+    expect(sendTransaction.mock.calls).toEqual([[outputs]]);
+    expect(ipcRenderer.invoke.mock.calls.filter(([channel]: [string]) => channel.startsWith("zns:"))).toEqual([]);
+  });
 });

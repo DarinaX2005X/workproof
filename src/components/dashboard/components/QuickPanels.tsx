@@ -13,10 +13,9 @@ import { ZcashURITarget } from "../../../utils/uris";
 import Utils from "../../../utils/utils";
 import { SendPageStateClass, ToAddrClass } from "../../appstate";
 import SendConfirmModal from "../../send/components/SendConfirmModal";
-import SendManyJsonType from "../../send/components/SendManyJSONType";
 import NameResult, { type NameLookup, nameQueryOf, useNameLookup } from "../../send/components/NameResult";
 import { recipientVerdict, type RecipientVerdict } from "../../send/recipientVerdict";
-import { useSendFlow } from "../../send/useSendFlow";
+import { useSendFlow, type SendTransaction } from "../../send/useSendFlow";
 import { useCopy } from "../../common/useCopy";
 import { isQuotableToken, isZecWrapper } from "../../swap/swapAssets";
 import AssetPicker from "../../swap/AssetPicker";
@@ -86,7 +85,7 @@ export const QuickReceive = () => {
 };
 
 type QuickSendProps = {
-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
+  sendTransaction: SendTransaction;
   followZnsAlias: (chain: ServerChainNameEnum, alias: string, address: string) => void;
 };
 
@@ -231,6 +230,8 @@ export const QuickSend = ({ sendTransaction, followZnsAlias }: QuickSendProps) =
         closeModal={flow.closeModal}
         znsChecks={flow.znsChecks}
         goneNames={flow.goneNames}
+        stoppedName={flow.stoppedName}
+        nameWait={flow.nameWait}
         modalIsOpen={flow.modalIsOpen}
         clearToAddrs={clear}
         sendFee={flow.sendFee}

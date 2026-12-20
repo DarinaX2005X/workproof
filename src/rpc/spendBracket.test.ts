@@ -13,6 +13,7 @@
  */
 import { native } from "../electronBridge";
 import RPC from "./rpc";
+import { PaymentStopped } from "../components/workproof/guard";
 
 // Hoisted above the imports by the transform, so the bridge is the mock.
 jest.mock("../electronBridge");
@@ -53,6 +54,30 @@ describe("a spend runs with the engine stopped", () => {
     await expect(makeRpc().sendTransaction([{ address: "u1abc", amount: 50000 }])).resolves.toBe("ab12");
 
     expect(calls).toEqual(["stop_sync", "poll_sync", "send", "confirm", "configure"]);
+  });
+
+  it("asks the guard after the proposal and before the broadcast", async () => {
+    const guard = {
+      beforeConfirmation: jest.fn(async () => {
+        calls.push("guard");
+      }),
+    };
+    const outputs = [{ address: "u1abc", amount: 50000 }];
+    await expect(makeRpc().sendTransaction(outputs, guard)).resolves.toBe("ab12");
+
+    expect(calls).toEqual(["stop_sync", "poll_sync", "send", "guard", "confirm", "configure"]);
+    expect(guard.beforeConfirmation).toHaveBeenCalledWith(outputs, undefined, 10000);
+    expect(native.confirm).toHaveBeenCalledWith();
+  });
+
+  it("broadcasts nothing when the guard stops it, drops the proposal and says why", async () => {
+    answering("clear_proposal", "");
+    const stopped = new PaymentStopped("zns-check.stop-address", { name: "alice.zcash" });
+    const guard = { beforeConfirmation: async () => Promise.reject(stopped) };
+
+    await expect(makeRpc().sendTransaction([{ address: "u1abc", amount: 50000 }], guard)).rejects.toBe(stopped);
+
+    expect(calls).toEqual(["stop_sync", "poll_sync", "send", "clear_proposal", "configure"]);
   });
 
   it("stops it before a shield proposes, and relaunches after", async () => {

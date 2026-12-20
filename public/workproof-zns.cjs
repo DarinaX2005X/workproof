@@ -225,11 +225,7 @@ async function recheck(input, options) {
     return fail("invalid-input");
   }
   // A registry that has not reached the registration cannot speak about it.
-  const list = await snapshot(
-    "test",
-    { synced: true, minHeight: Math.max(floor(minHeight), priorHeight) },
-    options,
-  );
+  const list = await snapshot("test", { synced: true, minHeight: Math.max(floor(minHeight), priorHeight) }, options);
   if (!list.ok) return list;
   const found = find(list, name, now(options));
   if (!found.ok) return found;
@@ -286,7 +282,7 @@ function createResolver(options) {
       return fail("network");
     }
     const found = find(list, name, now(options));
-    return found.ok ? { ok: true, address: found.address } : found;
+    return found.ok ? { ok: true, address: found.address, syncedHeight: list.syncedHeight } : found;
   };
 }
 

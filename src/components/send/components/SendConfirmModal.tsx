@@ -20,6 +20,7 @@ import SendManyJsonType from "./SendManyJSONType";
 import { ipcRenderer, native } from "../../../electronBridge";
 import { showSnackbar } from "../../ui/Snackbar";
 import type { ZnsCheckType } from "../recheckZnsContacts";
+import { PaymentStopped, type Notice } from "../../workproof/guard";
 import { ContextApp } from "../../../context/ContextAppState";
 import { CheckIcon, CopyIcon, MailIcon, SquareArrowOutUpRightIcon, TriangleAlertIcon } from "lucide-react";
 import Icon from "../../ui/Icon";
@@ -80,6 +81,8 @@ type Phase =
   | { kind: "review" }
   | { kind: "sending"; since: number }
   | { kind: "created"; txids: string[] }
+  /** Stopped by the last check of a name, before anything was broadcast. */
+  | { kind: "stopped"; notice: Notice }
   | { kind: "failed"; stage: SendStage; since: number; error: string };
 
 /** What was sent, kept once the form is cleared: how much, to whom, and by which route. */
@@ -87,7 +90,8 @@ type Sent = { total: number; who: string; count: number; nymOn: boolean };
 
 type SendConfirmModalProps = {
   workproofToken?: string;
-  workproofBlocked?: boolean;
+  /** Why a Workproof payment cannot be confirmed at this moment. */
+  hold?: Notice;
   sendPageState: SendPageStateClass;
   totalBalance: TotalBalanceClass;
   info: InfoClass;
@@ -100,11 +104,15 @@ type SendConfirmModalProps = {
   znsChecks?: { [id: number]: ZnsCheckType };
   /** ZNS names a recipient was reached by that nobody holds any more: nothing can be sent. */
   goneNames?: string[];
+  /** A ZNS name that cannot be paid for another reason: nothing can be sent. */
+  stoppedName?: Notice;
+  /** What the last check of the names waits for, while the send is held for it. */
+  nameWait?: Notice;
 };
 
 const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   workproofToken,
-  workproofBlocked = false,
+  hold,
   sendPageState,
   totalBalance,
   info,
@@ -115,6 +123,8 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   sendFee,
   znsChecks = {},
   goneNames = [],
+  stoppedName,
+  nameWait,
 }) => {
   const navigate = useNavigate();
   const { t } = useI18n();
@@ -351,7 +361,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     let authorized: boolean = false;
     try {
       authorized = workproofToken
-        ? !!(await ipcRenderer.invoke("spend:authorize", workproofToken, JSON.stringify(getSendManyJSON(sendPageState))))
+        ? !!(await ipcRenderer.invoke(
+            "spend:authorize",
+            workproofToken,
+            JSON.stringify(getSendManyJSON(sendPageState)),
+          ))
         : !!(await ipcRenderer.invoke("spend:authorize"));
     } catch (error) {
       if (!workproofToken) throw error;
@@ -389,6 +403,10 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
       setPhase({ kind: "created", txids });
       clearToAddrs();
     } catch (err) {
+      if (err instanceof PaymentStopped) {
+        setPhase({ kind: "stopped", notice: err.notice });
+        return;
+      }
       const error: string = err instanceof Error ? err.message : `${err}`;
       setPhase({ kind: "failed", stage: sendStage(error), since, error });
     }
@@ -432,7 +450,36 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
   let footer: React.ReactNode;
   let dismissible: boolean = true;
 
-  if (view === null && goneNames.length > 0) {
+  const stopped: Notice | undefined = phase.kind === "stopped" ? phase.notice : view === null ? stoppedName : undefined;
+  if (stopped) {
+    body = (
+      <div className={styles.state} role="alert">
+        <span className={`${styles.stateIcon} ${styles.stateDanger}`}>
+          <Icon icon={TriangleAlertIcon} size="lg" />
+        </span>
+        <div className={styles.stateTitle}>{t("zns-check.stopped-title")}</div>
+        <div className={styles.stateText}>{t(stopped.key, stopped.params)}</div>
+        <div className={styles.dangerNote}>{t("zns-check.nothing-sent")}</div>
+      </div>
+    );
+    footer = (
+      <Button variant="primary" onClick={closeModal}>
+        {t("sendscreen.back-to-send")}
+      </Button>
+    );
+  } else if (phase.kind === "sending" && nameWait) {
+    dismissible = false;
+    body = (
+      <div className={styles.state} role="status">
+        <span className={`${styles.stateIcon} ${styles.stateSyncing}`}>
+          <ProgressRing label={t("zns-check.wait-title")} size={24} tone="syncing" />
+        </span>
+        <div className={styles.stateTitle}>{t("zns-check.wait-title")}</div>
+        <div className={styles.stateText}>{t(nameWait.key, nameWait.params)}</div>
+        <div className={styles.stateSub}>{t("zns-check.wait-note")}</div>
+      </div>
+    );
+  } else if (view === null && goneNames.length > 0) {
     body = (
       <div className={styles.state}>
         <span className={`${styles.stateIcon} ${styles.stateDanger}`}>
@@ -511,6 +558,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
         </DetailList>
 
         {anyRechecked && <div className={styles.infoNote}>{t("sendscreen.zns-rechecked")}</div>}
+        {hold && (
+          <div className={styles.infoNote} role="status">
+            {t(hold.key, hold.params)}
+          </div>
+        )}
       </>
     );
     footer = (
@@ -518,7 +570,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
         <Button variant="quiet" onClick={closeModal}>
           {t("cancel")}
         </Button>
-        <Button variant={nymOn ? "nym" : "primary"} onClick={confirmSend} disabled={authorizing || workproofBlocked}>
+        <Button variant={nymOn ? "nym" : "primary"} onClick={confirmSend} disabled={authorizing || !!hold}>
           {anyChanged ? t("send.confirm-nym-new") : t("sendscreen.confirm-send")}
         </Button>
       </>
@@ -737,14 +789,18 @@ const RecipientSummary: React.FC<RecipientSummaryProps> = ({
             <span>{t("send.zns-changed-title", { name: znsCheck.alias })}</span>
           </div>
           <div className={styles.znsDiffRow}>
-            <span>{t("sendscreen.zns-saved")}</span>
+            <span>{t(znsCheck.typed ? "zns-check.shown-before" : "sendscreen.zns-saved")}</span>
             <span className={`${styles.mono} ${styles.znsOld}`}>{Utils.trimToSmall(znsCheck.previous, 9)}</span>
           </div>
           <div className={styles.znsDiffRow}>
             <span>{t("sendscreen.zns-now")}</span>
             <span className={`${styles.mono} ${styles.znsNew}`}>{Utils.trimToSmall(toaddr.to, 9)}</span>
           </div>
-          <div className={styles.znsDiffNote}>{t("sendscreen.zns-changed-note", { name: name ?? znsCheck.alias })}</div>
+          <div className={styles.znsDiffNote}>
+            {t(znsCheck.typed ? "zns-check.changed-note" : "sendscreen.zns-changed-note", {
+              name: name ?? znsCheck.alias,
+            })}
+          </div>
         </div>
       )}
       {znsCheck?.kind === "unchecked" && (

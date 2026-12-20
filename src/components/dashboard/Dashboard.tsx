@@ -17,12 +17,12 @@ import { useDashboardLayout } from "./dashboardLayout";
 import { NoWallet, WalletOpenError } from "./components/WalletUnavailable";
 import styles from "./Dashboard.module.css";
 import { ServerChainNameEnum } from "../appstate";
-import type { SendManyJsonType } from "../send";
+import type { SendTransaction } from "../send/useSendFlow";
 
 type DashboardProps = {
   navigateToHistory: () => void;
   /** Quick send goes out the way Send does. */
-  sendTransaction: (sendJson: SendManyJsonType[]) => Promise<string>;
+  sendTransaction: SendTransaction;
   followZnsAlias: (chain: ServerChainNameEnum, alias: string, address: string) => void;
   doRescan: () => void;
   resumeSwapDeposit?: (opReturnTxId?: string) => Promise<string[]>;
