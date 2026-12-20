@@ -355,6 +355,44 @@ try {
     await artist.waitForSelector('text=Alpine Press ended this contract');
     assert.match(await text(artist,'.rm-main'),/The project was cancelled/);
   });
+  await step('three weeks later the client is reminded and renews with one form',client,async () => {
+    await client.clock.setFixedTime(Date.now() + 23 * 86400000);
+    await client.goto(origin + '/jobs');
+    await client.click('.cw-renew [data-cw=renew]');
+    await client.fill('[data-cw-form=renew] [data-cw-pass]',clientPhrase);
+    await client.clock.setFixedTime(Date.now() + 60000); // The server still lives today.
+    await client.click('[data-cw-form=renew] [type=submit]');
+    await client.waitForSelector('text=Renewed until');
+    assert.equal(await client.locator('.cw-renew').count(),0);
+  });
+  await step('two months later the comparison still counts the job and says since when',buyer,async () => {
+    await buyer.context().clearCookies();
+    await buyer.goto(origin + '/?login');
+    await buyer.fill('[name=handle]','buyer');
+    await buyer.fill('[name=password]','local test only buyer');
+    await buyer.click('#access .primary');
+    await buyer.waitForSelector('.gallery');
+    await buyer.clock.setFixedTime(Date.now() + 60 * 86400000);
+    await buyer.goto(comparison);
+    assert.match(await text(buyer,'.hire-candidate'),/1 job confirmed.*Confirmed by client\. No withdrawal known, last word on/s);
+  });
+  await step('after a lost passphrase the client signs with a new key, shown apart',client,async () => {
+    await acceptedJob('Secret launch three',false);
+    await client.fill('[data-cw-form=compose] [name=title]','Autumn cover');
+    await client.click('[data-cw-form=compose] [type=submit]');
+    await client.click('[data-cw-form=sign] [data-cw=forgot]');
+    await client.waitForSelector('text=This starts a new key');
+    await client.fill('[data-cw-form=sign] [data-cw-pass]','another phrase for the new key');
+    await client.click('[data-cw-form=sign] [type=submit]');
+    await client.waitForSelector('text=You confirmed this job');
+    await artist.goto(client.url());
+    await artist.click('[data-cw=accept][data-shown]');
+    await artist.waitForSelector('text=This is in your confirmed work');
+    await artist.goto(origin + '/profile');
+    await artist.waitForSelector('#confirmed-work .cw-client');
+    assert.equal(await artist.locator('#confirmed-work .cw-client').count(),2);
+    assert.match(await text(artist,'#confirmed-work'),/a newer key.*an earlier key/s);
+  });
   assert.deepEqual(problems,[],'the pages reported errors');
   console.log('The whole journey works.');
 } catch (error) {

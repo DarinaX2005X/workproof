@@ -92,6 +92,7 @@
     if(back && back.uid!==UI.user.id)history.replaceState({},'','/profile');
     await render();
     if(back?.uid===UI.user.id && back.path===location.pathname)Jobs.restore(back.drafts);
+    void Confirmations.remind().catch(()=>{});
   }
   function settlement(job,room){
     const name=String(room.paymentName||'').replace(/\.zcash$/,'');
@@ -135,7 +136,7 @@
       if(button.dataset.go==='/'+(!section||section==='portfolio'?'profile':section))button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
     }
-    if(!UI.user){mount(auth(kept||location.search==='?login'?'login':'register'));return;}
+    if(!UI.user){document.querySelector('.cw-renew')?.remove();mount(auth(kept||location.search==='?login'?'login':'register'));return;}
     try{
       let html;
       if(section==='jobs')html=id?await Jobs.detail(id):await Jobs.view();
@@ -196,6 +197,7 @@
       UI.user=(await api('/api/session')).user;
       if(UI.user)await refreshMe();
       await render();
+      if(UI.user)void Confirmations.remind().catch(()=>{});
     }catch(error){mount('<p class="fine">'+esc(error.message)+'</p>');}
   })();
 })();

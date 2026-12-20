@@ -71,7 +71,9 @@ const authentic = new Set(['active','stale','revoked','superseded','expired','un
 export const proven = finding => authentic.has(finding.status);
 // Proven, and a list the client still stands behind says it was not withdrawn.
 // Only these count as confirmed jobs or repeat work.
-export const stands = finding => finding.status === 'active';
+// Inside the marketplace an older list still counts, because the page has just
+// asked for the newest one. The caller marks that with live and shows the date.
+export const stands = finding => finding.status === 'active' || (finding.status === 'stale' && finding.live === true);
 
 // Groups proven records by client key and by the freelancer key that client used.
 // A client who started a new key gets a separate group, never a silent merge.
