@@ -84,7 +84,7 @@
     return `<section class="payment step-card">
       <h2>${client?'Pay in Zingo':'Check the payment in Zingo'}</h2>
       <p>${client?'Save the request, open it in Zingo and check the name before you approve it there. This version uses the Zcash test network, so send only test funds.':'Match the incoming shielded payment in Zingo with the accepted terms. This version uses the Zcash test network.'}</p>
-      ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p>`:client?'<p>'+(room.paymentNext?'Answer the new payment name above first. Then you can save a payment request.':'You can save a payment request once the freelancer adds a payment name above and you agree to it.')+'</p>':''}
+      ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p>`:client?'<p>'+(room.paymentNext?'Answer the new payment name further down first. Then you can save a payment request.':'You can save a payment request once the freelancer adds a payment name further down and you agree to it.')+'</p>':''}
       <div class="step">${canRequest?`<button type="button" class="primary" data-export="request">${icon('download')}Save payment request</button>`:''}<button type="button" class="secondary" data-export="claim">Save accepted terms</button></div>
       <p class="soft">${client?'In Zingo testnet History, review the request against your independently agreed destination.':'Open the incoming transfer in Zingo testnet History and compare the accepted terms.'} These private files contain the fee and job reference. No payment is automatic.</p>
       <p class="soft">Payment and the client’s confirmation are separate. One does not prove the other.</p>

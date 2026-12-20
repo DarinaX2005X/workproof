@@ -400,7 +400,7 @@
       accepted:'Version '+version+' accepted',
       ended:(room.endedBy === (client ? 'client' : 'freelancer') ? 'You' : partner)+' ended this contract'
     }[room.stage];
-    const status = {hired:'Proposed',agreed:'In progress',submitted:'In review',revision:'In revision',accepted:'Accepted',ended:'Ended'}[room.stage];
+    const status = {hired:'Proposed',agreed:'In progress',submitted:'In review',revision:'In revision',accepted:client ? 'Next, confirm the job and pay in Zingo' : 'Next, check the payment in Zingo',ended:'Nothing more can be delivered here'}[room.stage];
     const assent = (who,yes) => `<span>${yes ? UI.icon('check') : ''}${e(who)} · ${yes ? 'Agreed' : 'Pending'}</span>`;
     const me = {avatar:UI.me.profile?.avatar,name:UI.me.profile?.alias || 'You'};
     const worker = client ? {avatar:applications.find(a => a.applicant === room.freelancer)?.profile.avatar,name:freelancer} : me;

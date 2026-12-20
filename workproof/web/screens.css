@@ -29,10 +29,10 @@ dt{color:var(--text-soft)}
 /* First screen. It always fills the window exactly, and the portrait takes the height that is left. */
 .hero{position:relative;min-height:max(520px,calc(100svh - var(--mast)));display:flex;align-items:center;padding:0 max(var(--side),calc((100% - var(--page))/2));overflow:hidden}
 .hero-text{position:relative;z-index:1;width:56%;padding:12px 0 36px}
-.hero h1{font-size:clamp(64px,min(8.6vw,17svh),150px);line-height:.88;letter-spacing:-.03em;max-width:5.2em}
+.hero h1{font-size:clamp(64px,min(8.6vw,17svh),136px);line-height:.88;letter-spacing:-.03em;max-width:5.2em}
 .hero-text p{max-width:29em;margin:clamp(16px,3.4svh,34px) 0 clamp(16px,3.2svh,30px);font-size:19px;line-height:1.45;font-weight:550;text-wrap:pretty}
 .hero :is(.primary,.secondary){min-height:56px;padding-inline:26px;font-size:18px}
-.hero-figure{position:absolute;right:max(0px,calc((100% - var(--page))/2 - 20px));bottom:0;height:min(92%,46vw);width:auto;max-width:none}
+.hero-figure{position:absolute;right:max(0px,calc((100% - var(--page))/2 - 20px));bottom:0;height:min(92%,46vw,740px);width:auto;max-width:none}
 
 /* Sign in and registration. One window, with the demo accounts beside the form. */
 .mast.is-door{background:linear-gradient(90deg,var(--amber) calc(100% - 520px),var(--ground) 0)}
@@ -207,7 +207,8 @@ dialog:has(.people-project)>h2{max-width:20em}
 .people-project{grid-template-columns:minmax(0,1fr) 260px;gap:0 32px;padding:0}
 .people-project .open-by{position:static}
 .people-project .open-person{height:150px}
-.people-project .open-person strong{font-size:22px}
+.people-project .open-person strong{font-size:20px}
+.people-project .open-person>span:last-child{right:52%;font-size:var(--size-0)}
 
 /* Find work */
 .board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);height:calc(100svh - var(--mast));min-height:600px}
@@ -397,7 +398,7 @@ textarea.is-long{min-height:240px}
 .found-text{display:grid;align-content:center;gap:4px;min-width:0;padding:18px 22px 18px 0}
 .found strong{font-size:26px;line-height:1.1;font-weight:850;font-variation-settings:var(--cut-letters);overflow-wrap:anywhere}
 .found b{font-weight:650;line-height:1.25}
-.found-bio{color:var(--text-soft);line-height:1.42}
+.found-bio{color:var(--text-soft);line-height:1.42;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .found .skills{margin-top:6px;font-size:var(--size-0);gap:2px 14px}
 .found .person-name{margin:0;font-size:var(--size-0)}
 @media (hover:hover){.found:hover{background:var(--surface-high)}}
@@ -495,13 +496,14 @@ dialog .jb-form fieldset{display:grid;max-height:330px;overflow-y:auto}
   .person .stand:is(.is-photo,.is-blank){right:0;top:12px;width:132px;margin:0;border-radius:var(--corner-large)}.person .stand.is-blank{font-size:64px}
   .person-text{padding:0 0 6px;display:flow-root}
   .person h1{font-size:clamp(60px,23vw,92px);padding-top:38px;position:relative}
-  .person h1.is-mid{font-size:clamp(34px,11.4vw,46px);line-height:1;padding-top:34px;max-width:calc(100% - 140px)}
+  .person h1.is-mid{font-size:clamp(34px,11.4vw,46px);line-height:1;padding-top:34px;max-width:calc(100% - 150px)}
   .person h1.is-long{font-size:34px;line-height:1.02;padding-top:12px;max-width:calc(100% - 148px)}
   .person .stand.is-above:is(.is-photo,.is-blank){right:auto;left:0}.person h1.is-long.is-longest{font-size:min(8.2vw,32px);max-width:none;padding-top:160px}.person h1.is-longest+.person-role{max-width:none;min-height:0}
-  .person-role{margin-top:12px;max-width:calc(100% - 152px);min-height:64px;font-size:20px}
+  .person .stand.is-drawn.is-above+.person-text h1.is-longest{padding-top:216px}
+  .person-role{position:relative;margin-top:12px;max-width:calc(100% - 180px);min-height:64px;font-size:20px}
   .person-name,.person-bio,.person .skills,.skills-rest{position:relative}
   .person-bio{--lines:5;font-size:17px;margin:10px calc(-1*var(--side)) 0;padding:12px var(--side) 10px;background:var(--hue)}
-  .person-actions{padding:14px 0 22px;gap:8px}.person-actions :is(.primary,.secondary){flex:1;padding-inline:12px}.person-actions p{margin-left:auto}
+  .person-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:14px 0 18px;gap:8px 10px}.person-actions .plain{justify-self:start}.person-actions p{text-align:right}
   .person-work{padding:20px 0 24px}.clients{grid-template-columns:minmax(0,1fr);gap:14px}
   .cw-given{margin:40px calc(-1*var(--side)) 0;padding:24px var(--side);border-radius:0}
   .gallery{padding:22px 0 48px}.gallery-bar{gap:8px;margin-bottom:16px}.gallery-bar .tab{font-size:17px;padding-inline:11px}.gallery-bar .secondary{padding-inline:13px;white-space:nowrap}.gallery-bar .secondary .ico{display:none}

@@ -161,6 +161,8 @@ h1,h2,h3,h4,.cut-type{font-weight:850;font-variation-settings:var(--cut-letters)
 .client>footer{padding:12px 20px 14px;display:grid;gap:4px;font-size:var(--size-0);line-height:1.45}
 .client>footer code{font-size:var(--size-0)}
 .client.is-unknown{box-shadow:none;background:var(--surface);outline:2px dashed var(--edge);outline-offset:-2px}
+.client.is-unknown>header .portrait{background:var(--surface-high);color:var(--light)}
+.client.is-unknown li.is-off{background:none;box-shadow:none}
 
 /* In a comparison every block starts the same way, and only repeat clients grow. */
 .client.is-small{border-radius:10px;box-shadow:none}

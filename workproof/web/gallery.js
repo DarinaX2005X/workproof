@@ -35,8 +35,7 @@
     const {profile:p, projects} = UI.me;
     if (!p) return `<div class="person field hue-amber"><section class="person-top">${UI.avatar("noa","","stand")}
       <div class="person-text"><h1 class="is-mid">Create your profile</h1>
-        <p class="person-role">Choose a pseudonym and tell clients what you do</p>
-        <p class="person-bio">You need it to apply for jobs and to post them.</p>
+        <p class="person-bio">Choose a pseudonym and tell clients what you do. You need a profile to apply for jobs and to post them.</p>
         ${action("editProfile","Create profile","primary")}</div></section></div>`;
     const [{jobs},{work,given}] = await Promise.all([UI.api('/api/jobs'),Confirmations.own()]);
     const mine = jobs.filter(job => (job.applied || job.owner === UI.user.id) && !['open','closed'].includes(job.stage));

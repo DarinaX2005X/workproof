@@ -10,9 +10,10 @@
   // A drawing has its own colour. Everyone else gets one from their name, the same on every device.
   function hue({avatar,name} = {}) {
     if (Object.hasOwn(drawn,avatar ?? '')) return drawn[avatar];
-    let h = 7;
-    for (const c of String(name ?? '').trim().toLowerCase()) h = (h * 31 + c.codePointAt(0)) >>> 0;
-    return hues[h % hues.length];
+    let h = 2166136261;
+    for (const c of String(name ?? '').trim().toLowerCase()) h = Math.imul(h ^ c.codePointAt(0),16777619);
+    h = Math.imul(h ^ h >>> 15,2246822519);
+    return hues[((h ^ h >>> 13) >>> 0) % hues.length];
   }
   // avatar is the name of a drawing, an uploaded photo, or empty. Then the first letter stands in.
   function portrait(person, cls = '') {

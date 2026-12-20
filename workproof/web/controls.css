@@ -31,7 +31,7 @@ textarea{padding:12px 14px;line-height:1.5;min-height:116px;resize:vertical}
 @media (hover:hover){:is(input,select,textarea):hover{border-color:var(--light-soft)}}
 :is(input,select,textarea):focus-visible{outline:3px solid var(--focus);outline-offset:1px}
 :is(input,select,textarea):disabled{opacity:.6;cursor:not-allowed}
-:is(input,textarea):read-only{border-style:dashed}
+:is(input,textarea)[readonly]{border-style:dashed}
 input[type=search]::-webkit-search-cancel-button{filter:invert(1)}
 input[type=number]{appearance:textfield}
 input[type=number]::-webkit-inner-spin-button{display:none}

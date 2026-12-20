@@ -61,13 +61,13 @@ function item(list, finding) {
 }
 
 // The client's block. A file has names and keys in it, and no pictures.
-function block(box, name, items, count) {
-  const ok = count !== undefined, part = add(box,'article','',{class:`client is-wide field hue-${ok ? Look.hue({name}) : 'none is-unknown'}`});
+function block(box, name, items, count, note) {
+  const ok = !note, part = add(box,'article','',{class:`client is-wide field hue-${ok ? Look.hue({name}) : 'none is-unknown'}`});
   const head = add(part,'header');
-  head.innerHTML = Look.portrait({name:ok ? name : '?'});
+  head.innerHTML = Look.portrait({name:count === undefined ? '?' : name});
   const text = add(head,'div');
   add(text,'h3',name,{dir:'auto'});
-  add(text,'p',ok ? Look.hired(count) : 'Do not count these',count ? {} : {class:'is-none'});
+  add(text,'p',note || Look.hired(count),ok && count ? {} : {class:'is-none'});
   const list = add(part,'ul');
   items.forEach(finding => item(list,finding));
   return part;
@@ -82,10 +82,10 @@ function show(review) {
   if (note) add(box,'p',note,{role:'status'});
   for (const line of answer.lines) add(box,'p',line);
   for (const client of review.clients) {
-    trust(add(block(box,client.label,client.items,client.jobs),'footer'),client);
+    trust(add(block(box,client.label,client.items,client.jobs,client.trust === 'unchecked' ? 'Not checked yet' : ''),'footer'),client);
   }
   if (review.unverified.length) {
-    block(box,'Ignore these',review.unverified);
+    block(box,'Ignore these',review.unverified,undefined,'Not what a client signed');
   }
   const ids = [...new Set(review.findings.map(f => f.record.issuer))];
   if (ids.some(id => !asked.has(id))) {

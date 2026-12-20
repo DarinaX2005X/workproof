@@ -204,7 +204,9 @@ async function beforeDelivery(form, job) {
   fields.remove();
 }
 
-const statement = r => `<blockquote class="cw-words field hue-${Look.hue({name:r.label})}">${words(r)}
+// Your own words carry your colour, as everywhere else in the room.
+const tone = label => Look.hue(UI.me.profile?.alias === label ? {avatar:UI.me.profile.avatar,name:label} : {name:label});
+const statement = r => `<blockquote class="cw-words field hue-${tone(r.label)}">${words(r)}
   <p>“${e(r.statement)}”, signed by <b dir="auto">${e(r.label)}</b> on ${day(r.issuedAt)}</p></blockquote>`;
 const panel = (title,body) => `<section class="cw-panel step-card"><h2>${title}</h2>${body}</section>`;
 
