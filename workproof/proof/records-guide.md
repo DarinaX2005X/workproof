@@ -54,10 +54,10 @@ Use the testnet acceptance JSON exported after the client accepts a delivery. Fo
 {"kind":"workproof.acceptance.v1","chain":"test","memo":"WP1:00112233445566778899aabbccddeeff","title":"Private draft","amountZat":"18000000","accepted":true}
 ```
 
-Place the file at **accepted.json**. Review the private file and check the matching transfer in Zingo independently. The issuer explicitly chooses the public title, work and period. The flag affirms the client’s statement “Work accepted and paid in ZEC” for the testnet exercise.
+Place the file at **accepted.json**. Review the private file and check the matching transfer in Zingo independently. The issuer explicitly chooses the public title, work and period. `--confirm-work` signs “Work accepted”. To also state the testnet payment, use `--confirm-paid` instead. It signs “Work accepted and paid in TAZ on the Zcash testnet”.
 
 ```powershell
-node $tool issue --vault press-private --accepted accepted.json --holder contact.json --title "Reading progress" --work "Web development" --period "December 2026" --confirm-paid --out reading.json
+node $tool issue --vault press-private --accepted accepted.json --holder contact.json --title "Reading progress" --work "Web development" --period "December 2026" --confirm-work --out reading.json
 node $tool status --vault press-private --out status-1.json
 ```
 
@@ -98,4 +98,4 @@ The buyer loads **status-2.json** and checks again. The withdrawn record remains
 - [Node’s standard encrypted PKCS#8 export](https://nodejs.org/api/crypto.html#cryptogeneratekeypairsynctype-options) stores Ed25519 keys in encrypted PEM files using AES-256-CBC. Client approval and status signing use distinct keys in the same client vault. Only a nonextractable Web Crypto key is passed to the signing core. This tool offers no passphrase recovery, hardware protection or wallet-seed restoration.
 - Keep vaults and outputs outside this repository in a private, access-controlled location. New files use exclusive creation and owner-only POSIX permissions where supported. On Windows check the folder ACL. Only the keys are encrypted. The private registry contains signed public claims, hashed locator and intent references, withdrawal flags and revision history. Protect its confidentiality and integrity. Back it up with the vault. Restoring an outdated copy can lose prior decisions.
 - One client vault supports one issuer ID and key version. The registry is capped at 2 MiB. Concurrent updates use an exclusive lock and replace the registry before writing the export. If an interrupted update leaves a lock, first verify the other process stopped and inspect the registry before removing only the stale lock. Retry an identical issuance or create a new status snapshot. Output files are never overwritten.
-- The CLI checks supplied status lists at disclosure time. It has no persistent buyer history. The reader separately tracks rollback, spent requests and withdrawals in its local storage. The signed status lifetime is at most 24 hours. See [verification rules and limits](README.md).
+- The CLI checks supplied status lists at disclosure time. It has no persistent buyer history. The reader separately tracks rollback, spent requests and withdrawals in its local storage. A signed status list counts for at most 30 days. See [verification rules and limits](README.md).

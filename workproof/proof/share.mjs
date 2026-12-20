@@ -67,9 +67,10 @@ export function readShare(bytes) {
 
 // The signature was checked against a key and the name matches that key. Every
 // other status is an unproven claim, whatever client it mentions.
-const authentic = new Set(['active','revoked','superseded','expired','unknown-status','rollback','duplicate','conflict']);
+const authentic = new Set(['active','stale','revoked','superseded','expired','unknown-status','rollback','duplicate','conflict']);
 export const proven = finding => authentic.has(finding.status);
-// Proven, and the newest known list does not withdraw it. Show its date, asOf.
+// Proven, and a list the client still stands behind says it was not withdrawn.
+// Only these count as confirmed jobs or repeat work.
 export const stands = finding => finding.status === 'active';
 
 // Groups proven records by client and by the freelancer key that client used.
@@ -136,6 +137,8 @@ export function explain({clients,findings,control,reason}) {
   const bad = findings.filter(f => !proven(f) || f.status === 'conflict');
   const gone = findings.filter(f => ['revoked','superseded'].includes(f.status));
   const good = findings.filter(stands);
+  const old = findings.filter(f => f.status === 'stale');
+  const dated = list => new Date(Math.min(...list.map(f => f.asOf))).toISOString().slice(0,10);
   const lines = [];
   const names = clients.filter(c => c.jobs);
   const separate = new Set(names.map(c => c.issuer)).size;
@@ -151,6 +154,13 @@ export function explain({clients,findings,control,reason}) {
   }
   if (gone.length) lines.push(gone.length === findings.length && gone.length === 1 ? 'The client took this confirmation back. Do not count it.' :
     count(gone.length,'confirmation was','confirmations were') + ' taken back by the client. Do not count ' + (gone.length === 1 ? 'it.' : 'them.'));
+  if (old.length) {
+    lines.push(`${count(old.length,'confirmation was','confirmations were')} signed, but the client’s last word is from ${dated(old)} and has run out. ` +
+      'They may have taken something back since. Look for a newer answer, or ask the freelancer for a new file.');
+  }
+  if (findings.some(f => f.status === 'rollback')) {
+    lines.push('This file is older than something you already checked for this client. Ask for a new file.');
+  }
   const unchecked = clients.some(c => c.trust === 'unchecked');
   let tone = 'good', headline;
   if (bad.length) {
@@ -166,8 +176,8 @@ export function explain({clients,findings,control,reason}) {
       some + ' did not match what was signed. The text may have been changed afterwards.');
   } else if (!good.length) {
     tone = gone.length ? 'bad' : 'unsure';
-    headline = gone.length ? 'Withdrawn by the client' : 'Nothing here can be confirmed';
-    if (!gone.length) lines.push(findings.every(f => f.status === 'expired') ?
+    headline = gone.length ? 'Withdrawn by the client' : old.length ? 'Signed, but out of date' : 'Nothing here can be confirmed';
+    if (!gone.length && !old.length) lines.push(findings.every(f => f.status === 'expired') ?
       'These confirmations are more than a year old and have run out.' :
       'There is no usable record of whether these confirmations still stand.');
   } else if (unchecked) {
@@ -186,8 +196,7 @@ export function explain({clients,findings,control,reason}) {
     'invalid-response':'The answer to your request does not match this file, so the sender is not confirmed.'
   }[reason]);
   if (good.length) {
-    const oldest = new Date(Math.min(...good.map(f => f.asOf))).toISOString().slice(0,10);
-    lines.push(`Nothing above was withdrawn as of ${oldest}. A newer list can change that.`);
+    lines.push(`Last word from the client: ${dated(good)}. Nothing counted here was withdrawn by then.`);
     lines.push(good.some(f => f.record.statement !== WORK_STATEMENT) ?
       'A client also says they paid. That is their word. This file cannot show a payment.' :
       'The client confirms the work only. This file says nothing about payment.');

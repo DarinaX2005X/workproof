@@ -153,7 +153,7 @@ const statuses = {
   active:"Current approval", "unknown-issuer":"Issuer unknown · obtain trusted keys independently",
   "invalid-signature":"Invalid signature · the claim may have changed",
   expired:"Approval expired", "unknown-status":"Status unknown · no usable signed status",
-  revoked:"Revoked · ask for different work",
+  stale:"Signed, but nothing recent says it still stands. Ask for a newer status file", revoked:"Revoked · ask for different work",
   superseded:"Replaced · request the new record", duplicate:"Duplicate · counted once",
   conflict:"Conflicting records · ask the client to resolve them",
   rollback:"Older or conflicting status · request an updated snapshot",

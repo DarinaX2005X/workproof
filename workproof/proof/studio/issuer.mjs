@@ -110,7 +110,7 @@ export function mount(root) {
           ${button('record','Download acceptance','primary',recent.payload.issuance)}`:''}
         <h3>Record status</h3>
         <p>Reviewers need a recent signed list. It contains status identifiers for all records, without project details.</p>
-        ${status?`<p>Revision ${vault.revision} · Signed ${date(status[0].payload.issuedAt)}. It counts until you sign a newer one.</p>
+        ${status?`<p>Revision ${vault.revision} · Signed ${date(status[0].payload.issuedAt)}. It counts until ${date(status[0].payload.nextUpdate)}. Sign a new one before then.</p>
           ${button('status','Download status','secondary')}`:''}
         ${vault.records.length?button('refresh','Refresh status'):''}
         ${!dirty?downloads():''}

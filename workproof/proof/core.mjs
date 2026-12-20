@@ -1,6 +1,9 @@
 // Workproof v1. Pure local data and Web Crypto only. No wallet, network, storage or key discovery.
 const utf8 = new TextEncoder();
 const DAY = 86_400_000;
+// How long a signed status list counts, at most. This is exactly how long a
+// withdrawal can stay hidden from someone who has nothing but an old file.
+export const STATUS_WINDOW = 30 * DAY;
 const SKEW = 2 * 60_000; // Two honest clocks rarely agree to the second.
 const TTL = 15 * 60_000;
 const PACKET_LIMIT = 256 * 1024;
@@ -172,6 +175,7 @@ function validateStatus(s) {
   envelope(s,'status','issuer keyVersion list revision entries issuedAt nextUpdate');
   authority(s);
   raw(s.list,16); integer(s.revision,1); interval(s.issuedAt,s.nextUpdate);
+  check(s.nextUpdate - s.issuedAt <= STATUS_WINDOW, 'Status list is valid for too long');
   array(s.entries,16_384);
   const seen = new Set();
   for (const entry of s.entries) {
@@ -229,7 +233,7 @@ export async function issueAcceptance(input, pair) {
 export async function signStatus(input, pair) {
   fields(input,'issuer keyVersion list revision entries','issuedAt nextUpdate');
   const now = input.issuedAt ?? Date.now();
-  const payload = {...header('status'), issuedAt:now, nextUpdate:now + DAY, ...structuredClone(input)};
+  const payload = {...header('status'), issuedAt:now, nextUpdate:now + STATUS_WINDOW, ...structuredClone(input)};
   bounded(payload,LIST_LIMIT);
   validateStatus(payload);
   return {payload,signature:await sign(payload,pair)};
@@ -309,9 +313,8 @@ async function statusIndex(statuses, pins, state, now) {
     const {issuer,list,revision,issuedAt} = s;
     const ref = groupId(s);
     const prior = water.get(ref);
-    // Any authenticated withdrawal is final, however old. An active entry stands
-    // until a newer list says otherwise. The result carries the date of the list,
-    // and the caller has to show it.
+    // A stale authenticated withdrawal is still final. Active status always
+    // needs a list the client still stands behind, up to its signed nextUpdate.
     for (const {slot,status} of s.entries) {
       const item = {issuer,list,slot,status};
       if (status === 'revoked' || (status === 'superseded' && !terminal.has(slotId(item)))) {
@@ -330,7 +333,7 @@ async function statusIndex(statuses, pins, state, now) {
       continue;
     }
     water.set(ref,{issuer,list,revision,digest:hash,issuedAt});
-    lists.set(ref,{issuedAt,
+    lists.set(ref,{issuedAt,until:s.nextUpdate,
       slots:new Map(s.entries.map(entry => [entry.slot,entry.status]))});
   }
   state.water = [...water.values()];
@@ -344,7 +347,7 @@ async function statusIndex(statuses, pins, state, now) {
     if (!snapshot) return {status:rollback.has(ref) ? 'rollback' : 'unknown-status',asOf:null};
     const asOf = snapshot.issuedAt;
     if (asOf < a.issuedAt || !snapshot.slots.has(a.slot)) return {status:'unknown-status',asOf:null};
-    return {status:'active',asOf};
+    return {status:now < snapshot.until ? 'active' : 'stale',asOf};
   };
 }
 

@@ -189,7 +189,7 @@ test('coverage, signature, status age and claim time are independent',async () =
     [await x.snapshot([first],{issuedAt:now+3*60_000}),'unknown-status'],
     [await x.snapshot([first],{issuedAt:now-3*DAY}),'unknown-status'],
     [await x.snapshot([first],{issuedAt:now+60_000}),'active'],
-    [await x.snapshot([first],{nextUpdate:now}),'active']
+    [await x.snapshot([first],{nextUpdate:now}),'stale']
   ]) {
     const result = await x.review({statuses:[status]});
     assert.equal(result.findings[0].status,expected);
@@ -200,12 +200,21 @@ test('coverage, signature, status age and claim time are independent',async () =
   assert.deepEqual(result.findings.map(f=>f.status),['future','expired']);
 });
 
-test('a confirmation stands after a day with the date it was last checked, until a newer list withdraws it',async () => {
+test('a list counts for the time its client signed, at most thirty days, and a newer list always wins',async () => {
   const x = await fixture();
-  const later = now + 40 * DAY;
-  const month = await x.review({now:later,request:null});
-  assert.equal(month.valid,2);
-  assert.ok(month.findings.every(f => f.status === 'active' && f.asOf === x.options.statuses[0].payload.issuedAt));
+  const old = x.options.statuses[0].payload;
+  assert.equal(old.nextUpdate - old.issuedAt,30 * DAY);
+  await assert.rejects(x.snapshot(x.records,{nextUpdate:old.issuedAt + 30 * DAY + 1}),/too long/);
+  const forever = structuredClone(x.options.statuses[0]);
+  forever.payload.nextUpdate += DAY;
+  assert.throws(() => validateStatuses([forever]),/too long/);
+  assert.equal((await x.review({now:old.nextUpdate - 1,request:null})).valid,2);
+  const month = await x.review({now:old.nextUpdate,request:null});
+  assert.equal(month.valid,0);
+  assert.ok(month.findings.every(f => f.status === 'stale' && f.asOf === old.issuedAt));
+  const shorter = await x.review({request:null,now:now + 2 * DAY,statuses:[await x.snapshot(x.records,{nextUpdate:now + DAY})]});
+  assert.ok(shorter.findings.every(f => f.status === 'stale'));
+  const later = now + 10 * DAY;
   const entries = transfer(x.options.statuses[0].payload.entries);
   entries[0].status = 'revoked';
   const newer = await x.snapshot([],{entries,revision:2,issuedAt:later - 1000});

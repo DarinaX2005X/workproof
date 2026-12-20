@@ -274,8 +274,8 @@ function displayItems(session) {
     return structuredClone(session.state.items.map(({record,status}) => ({record,status,asOf:null})));
   }
   const now = Date.now();
-  return structuredClone(session.findings.map(({record,status,asOf}) => ({
-    record,asOf,status:status === 'active' && now >= record.payload.expiresAt ? 'expired' : status
+  return structuredClone(session.findings.map(({record,status,asOf,until}) => ({
+    record,asOf,status:status === 'active' && now >= until ? 'stale' : status
   })));
 }
 
@@ -297,7 +297,10 @@ function trustedLists(session,pins,statuses) {
 }
 async function review(records,history,pins,statuses) {
   const result = await verifyPresentation(await present(records),{pins,statuses,state:history});
-  const findings = result.findings.map(({status,asOf},i) => ({record:records[i],status,asOf}));
+  const findings = result.findings.map(({status,asOf,record:r},i) => {
+    const list = statuses.find(s => s.payload.list === r.list)?.payload;
+    return {record:records[i],status,asOf,until:Math.min(r.expiresAt,list?.nextUpdate ?? 0)};
+  });
   check(encoder.encode(JSON.stringify(result.state)).length <= 512*1024,
     'Status history is too large for this vault.');
   return {findings,history:result.state};

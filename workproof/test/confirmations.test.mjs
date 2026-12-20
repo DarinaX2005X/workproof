@@ -78,8 +78,8 @@ async function start(t) {
   };
   return {sql,visitor,account,room,contact,sign};
 }
-const check = ({confirmations,clients}) => present(confirmations.map(c => c.record)).then(packet =>
-  verifyPresentation(packet,{pins:clients.map(c => c.pin),statuses:clients.map(c => c.status)}));
+const check = ({confirmations,clients},now = Date.now()) => present(confirmations.map(c => c.record)).then(packet =>
+  verifyPresentation(packet,{pins:clients.map(c => c.pin),statuses:clients.map(c => c.status),now}));
 
 test('only the client confirms, only the freelancer accepts and shows, and outsiders get nothing',async t => {
   const w = await start(t);
@@ -152,6 +152,27 @@ test('two jobs from one client are repeat work and a comparing client sees only 
   assert.equal(groups.length,1);
   assert.equal(groups[0].jobs,2);
   assert.deepEqual(applications[1].confirmed.confirmations,[]);
+  // Past the client's window neither the profile nor the comparison counts them.
+  const later = Date.now() + 31 * 86_400_000;
+  for (const list of [applications[0].confirmed,await artist('people/' + artist.id + '/confirmations')]) {
+    const late = await check(list,later);
+    assert.deepEqual(late.findings.map(f => f.status),['stale','stale']);
+    assert.equal(groupWork(late.findings)[0].jobs,0);
+  }
+  // The client extends them without confirming anything again.
+  const {signing} = await buyer('signing');
+  assert.equal(signing,null);
+  const own = (await client('signing')).signing;
+  const vault = await unlockVault(own.vault,passphrase);
+  await vault.follow(own.client.status);
+  const [status] = await vault.snapshot();
+  const renewal = {status,version:own.version,vault:await vault.seal(passphrase)};
+  await buyer('signing/renew',renewal,404);
+  await w.visitor()('signing/renew',renewal,401);
+  await client('signing/renew',{...renewal,status:own.client.status},409);
+  await client('signing/renew',renewal);
+  await client('signing/renew',renewal,409);
+  assert.equal((await client('signing')).signing.client.status.payload.revision,status.payload.revision);
   // A private profile stays private to everyone it did not apply to.
   await rival('people/' + artist.id + '/confirmations',undefined,404);
   assert.equal((await rival('jobs/' + job.id)).applications.length,1);
@@ -176,6 +197,7 @@ test('withdrawal reaches everyone, cannot be undone by a later list and allows a
   const body = {status,version:signing.version,vault:await vault.seal(passphrase)};
   await artist(url + '/withdraw',body,403);
   await client(url + '/withdraw',{...body,version:9},409);
+  await client('signing/renew',body,409); // A withdrawal is not a renewal.
   await client(url + '/withdraw',body);
   await client(url + '/withdraw',body,409);
   assert.equal((await artist(path)).room.confirmation.state,'withdrawn');

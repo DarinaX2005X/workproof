@@ -98,6 +98,35 @@ test('a withdrawal known outside the file wins and a correction stays one job',a
   assert.ok(holder);
 });
 
+test('an old file cannot hide a withdrawal past its window, and a newer list wins within it',async () => {
+  const {client,holder,records} = await world();
+  const before = await client.snapshot();
+  const share = makeShare({v:1,type:'presentation',network:'testnet',records,request:null,responses:[]},before,client.pins());
+  const after = await client.revoke(records[0].payload.issuance,true);
+  const trusted = trust(client.pins()), day = 86_400_000, now = Date.now();
+  for (const options of [{trusted},{}]) {
+    const late = await reviewShare(share,{...options,now:now + 31 * day});
+    assert.deepEqual(late.findings.map(f => [f.status,f.valid]),[['stale',false],['stale',false]]);
+    assert.equal(late.clients[0].jobs,0);
+    const answer = explain(late);
+    assert.equal(answer.headline,'Signed, but out of date');
+    assert.doesNotMatch(answer.lines.join(' '),/confirmed \d|repeat work|separate job/);
+    assert.match(answer.lines.join(' '),/ask the freelancer for a new file/);
+  }
+  const within = await reviewShare(share,{trusted,now:now + 29 * day});
+  assert.equal(within.clients[0].jobs,2);
+  assert.match(explain(within).lines.join(' '),/Last word from the client: \d{4}-\d\d-\d\d/);
+  const fetched = await reviewShare(share,{listed:client.pins(),statuses:after,now:now + 29 * day});
+  assert.deepEqual(fetched.findings.map(f => f.status),['revoked','active']);
+  assert.equal(explain(fetched).headline,'1 job confirmed by Fennel Press');
+  // Later, the same old file on its own is recognised as older than that.
+  const rolled = await reviewShare(share,{trusted,state:fetched.state,now:now + 29 * day});
+  assert.deepEqual(rolled.findings.map(f => f.status),['revoked','rollback']);
+  assert.equal(rolled.clients[0].jobs,0);
+  assert.match(explain(rolled).lines.join(' '),/older than something you already checked/);
+  assert.ok(holder);
+});
+
 test('a vault only continues from its own matching status list',async () => {
   const {client} = await world(), other = await world();
   const [first] = await client.snapshot();

@@ -179,7 +179,7 @@ test('authentication of later status, including withdrawals, survives refresh an
   await assert.rejects(holder.present({issuances:[issuance],request:createRequest('Buyer'),audience:'Buyer',confirmed:true}));
 });
 
-test('direct core files work, an older list still counts with its date and never replaces a newer one',async () => {
+test('direct core files work, stale status blocks disclosure and a newer authenticated revision restores eligibility',async () => {
   const holder = await createHolder({issuer:'press'});
   const [a,b] = await Promise.all([generateKey(),generateKey()]);
   const issuer = 'press', label = 'Alpine', keyVersion = 1, list = id();
@@ -190,8 +190,7 @@ test('direct core files work, an older list still counts with its date and never
   const snapshot = (revision,issuedAt,nextUpdate) => signStatus({issuer,keyVersion,list,revision,issuedAt,nextUpdate,
     entries:[{slot:record.payload.slot,status:'active'}]},b);
   const older = await viaFile(await snapshot(1,now-5000,now-1000),'statuses');
-  await holder.collect({record,pins,statuses:older,confirmed:true});
-  assert.deepEqual([holder.records[0].status,holder.records[0].asOf],['active',now-5000]);
+  await assert.rejects(holder.collect({record,pins,statuses:older,confirmed:true}),/stale/);
   const statuses = [await snapshot(2,now,now+600000)];
   await holder.collect({record,pins,statuses,confirmed:true});
   assert.equal((await holder.refresh({pins,statuses:older,confirmed:true}))[0].status,'rollback');
