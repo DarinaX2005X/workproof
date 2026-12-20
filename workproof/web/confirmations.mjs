@@ -1,8 +1,8 @@
 // Confirmed work inside the marketplace. Keys are created and used here, in the
 // browser. The server only ever receives vaults that are already encrypted.
-import {WORK_STATEMENT, present, verifyPresentation} from '/proof/core.mjs';
+import {WORK_STATEMENT, present} from '/proof/core.mjs';
 import {createHolder, createIssuer, presentRecords, unlockVault} from '/proof/studio/vault.mjs';
-import {clientCode, explain, groupWork, makeShare, proven, readRequest, reviewShare, stands} from '/proof/share.mjs';
+import {checkAll, clientCode, explain, groupWork, makeShare, proven, readRequest, reviewShare, stands} from '/proof/share.mjs';
 
 const e = value => UI.esc(String(value ?? ''));
 const day = ms => new Date(ms).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
@@ -53,8 +53,7 @@ async function check({confirmations,clients}) {
       const now = [pin.publicKey,pin.statusKey,pin.label].join();
       if ((known[pin.issuer] ??= now) !== now) changed.add(pin.issuer);
     }
-    const result = await verifyPresentation(await present(confirmations.map(c => c.record)),{
-      pins:clients.map(c => c.pin),statuses:clients.map(c => c.status),state:load(historyKey)});
+    const result = await checkAll(confirmations,clients,load(historyKey));
     localStorage.setItem(historyKey,JSON.stringify(result.state));
     localStorage.setItem(keysKey,JSON.stringify(known));
     return result.findings.map((finding,i) => ({...finding,...confirmations[i],record:finding.record,
@@ -252,6 +251,12 @@ async function room(data, partner) {
 
 let mine;
 async function own() {
+  try { return await ownSections(); }
+  catch (error) {
+    return `<section class="cw-section"><h2>Confirmed work</h2><p role="alert">This part could not be opened. ${e(error.message)}</p></section>`;
+  }
+}
+async function ownSections() {
   const [data,{signing}] = await Promise.all([UI.api('/api/confirmations'),UI.api('/api/signing')]);
   const findings = await check(data);
   mine = {...data,findings};

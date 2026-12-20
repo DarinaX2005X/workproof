@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createRequest, WORK_STATEMENT, PAID_STATEMENT } from './core.mjs';
 import { createIssuer, createHolder, presentRecords, unlockVault } from './studio/vault.mjs';
-import { clientCode, explain, makeShare, plainCode, readRequest, readShare, requestText, reviewShare } from './share.mjs';
+import { checkAll, clientCode, explain, groupWork, makeShare, plainCode, readRequest, readShare, requestText, reviewShare } from './share.mjs';
 
 const accepted = () => ({kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:'Secret launch',
   amountZat:'18000000',memo:'WP1:' + randomBytes(16).toString('hex')});
@@ -135,6 +135,21 @@ test('a vault only continues from its own matching status list',async () => {
   await assert.rejects(client.follow((await other.client.snapshot())[0]),/another client/);
   await client.follow(second);
   assert.equal(client.revision,2);
+});
+
+test('a list longer than one presentation is checked to the end and stores only what it needs',async () => {
+  const {client,holder} = await world();
+  const records = [];
+  for (let i = 0; i < 70; i++) records.push(await client.issue({accepted:accepted(),contact:holder.contact(),confirmed:true,paid:false,
+    title:'Job ' + i,work:'Illustration',period:'2026'}));
+  await client.revoke(records[69].payload.issuance,true);
+  const [status] = await client.revoke(records[0].payload.issuance,true);
+  const clients = [{pin:client.pins()[0],status}];
+  const {findings,state} = await checkAll(records.slice(1).map(record => ({record})),clients);
+  assert.equal(findings.length,69);
+  assert.equal(findings.at(-1).status,'revoked');
+  assert.equal(groupWork(findings)[0].jobs,68);
+  assert.deepEqual(state.terminal.map(t => t.slot),[records[69].payload.slot]); // Job 0 was never shown.
 });
 
 test('damaged input gets a useful answer',() => {

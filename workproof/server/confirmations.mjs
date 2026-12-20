@@ -77,7 +77,7 @@ function bundle(db, rows) {
 // What the freelancer chose to show. Never includes the job it came from.
 export function shown(db, uid) {
   return bundle(db,db.prepare(`SELECT client,record FROM confirmations
-    WHERE freelancer=? AND state='accepted' AND shown=1 ORDER BY received DESC,rowid DESC LIMIT 32`).all(uid));
+    WHERE freelancer=? AND state='accepted' AND shown=1 ORDER BY received DESC,rowid DESC LIMIT 200`).all(uid));
 }
 
 // For the two people in an accepted room. The caller checks membership.

@@ -89,6 +89,31 @@ export function groupWork(findings) {
   return [...groups.values()].map(({jobs,...group}) => ({...group,jobs:jobs.size}));
 }
 
+// Checks any number of confirmations. One presentation holds 32, so a long list
+// goes through in parts. What is remembered about withdrawals carries over.
+export async function checkAll(confirmations, clients, state = {}, now = Date.now()) {
+  const findings = [];
+  for (let i = 0; i < confirmations.length; i += 32) {
+    const records = confirmations.slice(i,i + 32).map(c => c.record);
+    const issuers = new Set(records.map(r => r.payload.issuer));
+    const part = clients.filter(c => issuers.has(c.pin.issuer));
+    const before = state;
+    const result = await verifyPresentation({v:1,type:'presentation',network:'testnet',records,request:null,responses:[]},
+      {pins:part.map(c => c.pin),statuses:part.map(c => c.status),state,now});
+    state = remember(result.state,before,records);
+    findings.push(...result.findings);
+  }
+  return {findings,state};
+}
+
+// A list can name thousands of withdrawals. Only those of records that were
+// looked at are worth keeping. The list's revision still exposes older lists.
+function remember(state, before, records) {
+  const key = t => [t.issuer,t.list,t.slot].join();
+  const wanted = new Set([...(before.terminal ?? []).map(key),...records.map(r => key(r.payload))]);
+  return {...state,terminal:state.terminal.filter(t => wanted.has(key(t)))};
+}
+
 const samePin = (a,b) => ['issuer','label','keyVersion','publicKey','statusKey'].every(key => a[key] === b[key]);
 
 // trusted: keys this reader confirmed with the client. listed: keys fetched from
@@ -126,7 +151,8 @@ export async function reviewShare(share, {trusted = [], listed = [], statuses = 
   const clients = groupWork(findings).map(group => ({...group,trust:group.items[0].trust,
     claimed:share.issuers.find(p => p.issuer === group.issuer && p.keyVersion === group.items[0].record.keyVersion) || null}));
   const unverified = findings.filter(f => !proven(f));
-  return {clients,unverified,findings,control:result.control,reason:result.reason,state:result.state};
+  return {clients,unverified,findings,control:result.control,reason:result.reason,
+    state:remember(result.state,state,share.presentation.records)};
 }
 
 const count = (n,one,many = one + 's') => n + ' ' + (n === 1 ? one : many);
