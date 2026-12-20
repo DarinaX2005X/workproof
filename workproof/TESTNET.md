@@ -53,6 +53,10 @@ The named exercise used a separate accepted test job and a new locator. A privat
 
 The receiver reported four confirmations at height 4,764,489. The shielded output matched the exact amount and locator. In packaged History the modified amount failed and the original terms matched. No payment was retried.
 
+## Final check before sending
+
+A fourth payment of 0.01 TAZ plus a 0.00002 TAZ fee went through the packaged app at [4ec8fe2c](https://github.com/DarinaX2005X/workproof/commit/4ec8fe2c). The wallet checked the name again between preparing and sending. The transaction was mined in block 4,765,697. The freelancer's History matched it with the accepted terms and refused the same terms raised by one zatoshi. A test script wrote the payment request, answered the system authorization prompt and chose where files were saved. Registry delays, changed names and released names were rehearsed in the app with a simulated registry and were not sent.
+
 ## Repeat independently
 
 Use the [marketplace walkthrough](README.md), then the [graphical record tools](proof/studio/README.md). For a fresh network run use two new controlled testnet profiles. Wait for a synchronized wallet and enough spendable TAZ. Only proceed when the full current ZNS destination is independently known to the two parties. Check the amount and fee in the native Send confirmation. Never resend on an ambiguous result. In the recipient's History, inspect the incoming transfer and import its exact accepted terms. The file remains unverified outside that local comparison.

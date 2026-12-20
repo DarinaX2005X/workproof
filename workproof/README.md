@@ -91,4 +91,4 @@ This service assumes a trusted local machine, loopback-only access and disposabl
 
 ## Attribution
 
-The existing Zingo tree and licenses are retained. Workproof’s web profile, six illustrated avatar options, portfolio, marketplace, native review panels, local signature tools and tests were developed with substantial AI assistance. The local fonts are DM Sans and Newsreader, distributed with their [DM Sans license](web/fonts/dmsans-OFL.txt) and [Newsreader license](web/fonts/newsreader-OFL.txt). Account data, demo uploads, generated keys and credentials are excluded from source history.
+The existing Zingo tree and licenses are retained. Workproof’s web profile, six illustrated avatar options, portfolio, marketplace, native review panels, local signature tools and tests were developed with substantial AI assistance. The local fonts are Commissioner and DM Sans, distributed with their [Commissioner license](web/fonts/Commissioner-OFL.txt) and [DM Sans license](web/fonts/dmsans-OFL.txt). Account data, demo uploads, generated keys and credentials are excluded from source history.
