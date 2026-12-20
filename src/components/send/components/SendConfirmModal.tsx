@@ -86,6 +86,8 @@ type Phase =
 type Sent = { total: number; who: string; count: number; nymOn: boolean };
 
 type SendConfirmModalProps = {
+  workproofToken?: string;
+  workproofBlocked?: boolean;
   sendPageState: SendPageStateClass;
   totalBalance: TotalBalanceClass;
   info: InfoClass;
@@ -101,6 +103,8 @@ type SendConfirmModalProps = {
 };
 
 const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
+  workproofToken,
+  workproofBlocked = false,
   sendPageState,
   totalBalance,
   info,
@@ -346,7 +350,11 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
     setAuthorizing(true);
     let authorized: boolean = false;
     try {
-      authorized = !!(await ipcRenderer.invoke("spend:authorize"));
+      authorized = workproofToken
+        ? !!(await ipcRenderer.invoke("spend:authorize", workproofToken, JSON.stringify(getSendManyJSON(sendPageState))))
+        : !!(await ipcRenderer.invoke("spend:authorize"));
+    } catch (error) {
+      if (!workproofToken) throw error;
     } finally {
       setAuthorizing(false);
     }
@@ -510,7 +518,7 @@ const SendConfirmModal: React.FC<SendConfirmModalProps> = ({
         <Button variant="quiet" onClick={closeModal}>
           {t("cancel")}
         </Button>
-        <Button variant={nymOn ? "nym" : "primary"} onClick={confirmSend} disabled={authorizing}>
+        <Button variant={nymOn ? "nym" : "primary"} onClick={confirmSend} disabled={authorizing || workproofBlocked}>
           {anyChanged ? t("send.confirm-nym-new") : t("sendscreen.confirm-send")}
         </Button>
       </>

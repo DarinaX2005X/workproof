@@ -202,6 +202,12 @@
     "afterAllArtifactBuild": "./afterSignHook.js",
     "files": [
       "build/**/*",
+      "workproof/proof/studio/{index.html,studio.mjs,studio.css,issuer.mjs,holder.mjs,vault.mjs,issuer.css,holder.css}",
+      "workproof/proof/core.mjs",
+      "workproof/proof/reader/{index.html,reader.mjs,exchange.mjs,reader.css}",
+      "workproof/web/{style.css,controls.css}",
+      "workproof/web/art/mark.svg",
+      "workproof/web/fonts/{DMSans,Newsreader,Newsreader-Italic}.woff2",
       "node_modules/**/*"
     ],
     "asarUnpack": [

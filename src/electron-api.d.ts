@@ -2,12 +2,19 @@ import * as NativeAPI from "./native.node";
 
 // All native methods are exposed to the renderer via IPC, so sync methods become
 // async. This mapped type wraps every sync return value in Promise<>.
-type RendererNativeAPI = {
+type NativeMethods = {
   [K in keyof typeof NativeAPI]: (typeof NativeAPI)[K] extends (...args: infer A) => infer R
     ? R extends Promise<any>
       ? (...args: A) => R
       : (...args: A) => Promise<R>
     : (typeof NativeAPI)[K];
+};
+
+// Optional request IDs are handled entirely by the Electron bridge and never passed to Rust.
+type RendererNativeAPI = Omit<NativeMethods, "send" | "confirm" | "clear_proposal"> & {
+  send: (json: string, requestId?: string) => Promise<string>;
+  confirm: (requestId?: string) => Promise<string>;
+  clear_proposal: (requestId?: string) => Promise<string>;
 };
 
 declare global {

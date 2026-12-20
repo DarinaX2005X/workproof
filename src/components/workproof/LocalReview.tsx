@@ -1,4 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import routes from "../../constants/routes.json";
+import { lifetimeMs, stageRequest } from "./guard";
 import { ContextApp } from "../../context/ContextAppState";
 import { ipcRenderer } from "../../electronBridge";
 import { useI18n } from "../../i18n/i18n";
@@ -11,6 +14,9 @@ type Props = { transfer?: ValueTransferClass };
 
 function RequestReview({ request }: { request: Request }) {
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const { currentWallet, info, readOnly } = useContext(ContextApp);
+  const [verified, setVerified] = useState<{ height: number; at: number }>();
   const [pin, setPin] = useState<Binding | undefined>(request.binding);
   const [confirmed, setConfirmed] = useState(false);
   const [status, setStatus] = useState("");
@@ -22,6 +28,7 @@ function RequestReview({ request }: { request: Request }) {
   async function check() {
     if (busy || changed || (pin && !confirmed)) return;
     const current = ++revision.current;
+    setVerified(undefined);
     setStatus("");
     setBusy(true);
     const input = { chain: "test", name: request.name };
@@ -40,7 +47,8 @@ function RequestReview({ request }: { request: Request }) {
         setPin(bindingOf(result));
       } else if (pin && result.state === "matched" && Number.isSafeInteger(result.syncedHeight) &&
                  result.syncedHeight >= pin.priorHeight && Number.isSafeInteger(result.observedAt) &&
-                 Math.abs(Date.now() - result.observedAt) < 10000) {
+                 result.observedAt <= Date.now() && Date.now() - result.observedAt < 10000) {
+        setVerified({ height: result.syncedHeight, at: result.observedAt });
         setStatus(t("workproof.observed", { height: result.syncedHeight, time: new Date(result.observedAt).toLocaleTimeString() }));
       } else {
         setStatus(t("workproof.unavailable"));
@@ -64,7 +72,7 @@ function RequestReview({ request }: { request: Request }) {
           <code>{pin.priorTxid}</code>
           <label>
             <input type="checkbox" checked={confirmed} disabled={busy || changed}
-              onChange={(event) => { setConfirmed(event.target.checked); setStatus(""); }} />
+              onChange={(event) => { setConfirmed(event.target.checked); setVerified(undefined); setStatus(""); }} />
             {t("workproof.confirm")}
           </label>
         </>
@@ -73,6 +81,20 @@ function RequestReview({ request }: { request: Request }) {
         {t(pin ? "workproof.recheck" : "workproof.lookup")}
       </Button>
       <div role="status">{status}</div>
+      {verified && confirmed && pin && currentWallet && !readOnly && (
+        <Button variant="primary" onClick={() => {
+          if (Date.now() - verified.at >= lifetimeMs || Date.now() < verified.at) {
+            setVerified(undefined);
+            setStatus(t("workproof.expired"));
+            return;
+          }
+          const token = crypto.randomUUID();
+          const { id, chain_name, uri, fileName } = currentWallet;
+          stageRequest({ request, binding: pin, wallet: { id, chain_name, uri, fileName },
+            server: info.serverUri, token, height: verified.height, issuedAt: verified.at });
+          navigate(routes.SEND, { state: { workproof: token } });
+        }}>{t("workproof.continue")}</Button>
+      )}
     </>
   );
 }
@@ -151,6 +173,6 @@ export default function WorkproofReview({ transfer }: Props) {
   const { currentWallet, info, discreet } = useContext(ContextApp);
   if (discreet || currentWallet?.chain_name !== "test" || info.chainName !== "test" || info.currencyName !== "TAZ") return null;
   if (transfer && transfer.type !== "received") return null;
-  const key = JSON.stringify([currentWallet.id, info.serverUri, transfer?.txid, transfer?.address]);
+  const key = JSON.stringify([currentWallet.id, currentWallet.fileName, currentWallet.uri, info.serverUri, transfer?.txid, transfer?.address]);
   return <LocalReview key={key} transfer={transfer} />;
 }

@@ -95,6 +95,7 @@ async function calculateSendFee(toaddrs: ToAddrClass[]): Promise<{ fee: number; 
 export const rowCarriesSomething = (r: ToAddrClass): boolean => r.amount > 0 || !!(r.memo || r.memoReplyTo);
 
 type SendFlowArgs = {
+  beforeQuote?: (outputs: SendManyJsonType[]) => Promise<void>;
   rows: ToAddrClass[];
   /** Each row's own verdict, keyed by the row's id. */
   rowStatuses: { [id: number]: RecipientStatusType };
@@ -110,7 +111,7 @@ type SendFlowArgs = {
  * confirmation, and the send itself. The Send screen and the Dashboard's Quick
  * send both run through it, with the same confirmation.
  */
-export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, followZnsAlias }: SendFlowArgs) {
+export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, followZnsAlias, beforeQuote }: SendFlowArgs) {
   const { t } = useI18n();
   const { totalBalance, currentWallet, addressBook, mixnetView } = useContext(ContextApp);
   const serverChainName: ServerChainNameEnum = currentWallet
@@ -196,6 +197,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
   // whether it is filled or not, so typing a memo changes nothing. Keyed on the
   // whole batch it did, and the fee blinked out and back on every keystroke.
   const feeQuoteKey: string = JSON.stringify(rows.map((r: ToAddrClass) => [r.to, r.amount]));
+  const quoteFailure = beforeQuote ? t("workproof.expired") : "";
   const latestToaddrs = useRef<ToAddrClass[]>(rows);
   latestToaddrs.current = rows;
   useEffect(() => {
@@ -204,8 +206,17 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
     if (!quotable) return;
     let cancelled: boolean = false;
     const timer = setTimeout(async () => {
+      if (beforeQuote) {
+        try {
+          await beforeQuote(recipientsToSendManyJSON(latestToaddrs.current));
+        } catch {
+          if (!cancelled) setSendFeeError(quoteFailure);
+          return;
+        }
+        if (cancelled) return;
+      }
       let { fee, error } = await calculateSendFee(latestToaddrs.current);
-      for (let wait = 0; error && wait < FEE_SCAN_WAITS && !cancelled && (await scanPending()); wait++) {
+      for (let wait = 0; !beforeQuote && error && wait < FEE_SCAN_WAITS && !cancelled && (await scanPending()); wait++) {
         await new Promise((resolve) => setTimeout(resolve, FEE_SCAN_WAIT_MS));
         if (cancelled) return;
         ({ fee, error } = await calculateSendFee(latestToaddrs.current));
@@ -218,7 +229,7 @@ export function useSendFlow({ rows, rowStatuses, replaceRows, sendTransaction, f
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [feeQuoteKey, quotable]);
+  }, [feeQuoteKey, quotable, beforeQuote, quoteFailure]);
 
   const resetQuote = () => {
     setSendFee(0);

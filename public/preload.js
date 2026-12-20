@@ -166,6 +166,7 @@ const ALLOWED_INVOKE = new Set([
   "zns:resolve",
   "workproof:zns-recheck",
   "workproof:zns-snapshot",
+  "workproof:records",
   "servers:fetchList",
   "fiat:fetch",
   "save-png",

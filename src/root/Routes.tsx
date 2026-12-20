@@ -8,6 +8,8 @@ import { NO_WALLET_KEY, nextSwapProviderKey } from "./swapProviderKey";
 import { Dashboard } from "../components/dashboard";
 import { Insight } from "../components/insight";
 import { Send, SendManyJsonType } from "../components/send";
+import WorkproofSend from "../components/workproof/WorkproofSend";
+import type { SendGuard } from "../components/workproof/guard";
 import { Receive } from "../components/receive";
 import { LoadingScreen } from "../components/loadingScreen";
 import {
@@ -831,9 +833,11 @@ const AppRoutes: React.FC = () => {
     );
   }, [openConfirmModal]);
 
-  const runRPCSendTransaction = useCallback(async (sendJson: SendManyJsonType[]): Promise<string> => {
+  const runRPCSendTransaction = useCallback(async (sendJson: SendManyJsonType[], guard?: SendGuard): Promise<string> => {
     try {
-      const result: string = await rpcRef.current!.sendTransaction(sendJson);
+      const result: string = guard
+        ? await rpcRef.current!.sendTransaction(sendJson, guard)
+        : await rpcRef.current!.sendTransaction(sendJson);
       if (!result) throw result;
       return result;
     } catch (err) {
@@ -1031,12 +1035,20 @@ const AppRoutes: React.FC = () => {
                   <Route
                     path={routes.SEND}
                     element={
-                      <Send
-                        sendTransaction={runRPCSendTransaction}
-                        setSendPageState={setSendPageState}
-                        addAddressBookEntry={addAddressBookEntry}
-                        followZnsAlias={followZnsAlias}
-                      />
+                      typeof location.state?.workproof === "string" ? (
+                        <WorkproofSend
+                          key={location.key}
+                          token={location.state.workproof}
+                          sendTransaction={runRPCSendTransaction}
+                        />
+                      ) : (
+                        <Send
+                          sendTransaction={runRPCSendTransaction}
+                          setSendPageState={setSendPageState}
+                          addAddressBookEntry={addAddressBookEntry}
+                          followZnsAlias={followZnsAlias}
+                        />
+                      )
                     }
                   />
                   <Route path={routes.RECEIVE} element={<Receive tagOwnAddress={tagOwnAddress} />} />

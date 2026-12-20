@@ -9,6 +9,7 @@ import TransferRow, { TransferTableHead, type TransferItem } from "./components/
 import SwapDrawer from "./components/SwapDrawer";
 import TransferDrawer from "./components/TransferDrawer";
 import WorkproofReview from "../workproof/LocalReview";
+import RecordTools from "../workproof/RecordTools";
 import { matchesAllWords } from "../../utils/textSearch";
 import { formatMonth } from "../../utils/dates";
 import { swapRecordSearchText, valueTransferSearchText } from "./historySearchText";
@@ -210,7 +211,7 @@ const History: React.FC<HistoryProps> = ({ resumeSwapDeposit }) => {
   }
 
   return (
-    <Screen title={t("history.title")}>
+    <Screen title={t("history.title")} aside={<RecordTools />}>
       <WorkproofReview />
       {!!fetchError?.error && <AlertBanner tone="danger">{`${fetchError.command}: ${fetchError.error}`}</AlertBanner>}
       <div className={styles.toolbar}>

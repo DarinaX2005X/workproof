@@ -1,3 +1,4 @@
+import type { SendGuard } from "../components/workproof/guard";
 import {
   TotalBalanceClass,
   ValueTransferClass,
@@ -1161,14 +1162,17 @@ export default class RPC {
   }
 
   // Send a transaction using the already constructed sendJson structure
-  async sendTransaction(sendJson: Array<SendJsonToTypeType>): Promise<string> {
+  async sendTransaction(sendJson: Array<SendJsonToTypeType>, guard?: SendGuard): Promise<string> {
     // sending
     let sendError: string = "";
     let sendTxids: string = "";
     await this.withSyncStopped(async () => {
       try {
         // creating the propose
-        const proposeStr: string = await native.send(JSON.stringify(sendJson));
+        if (guard) await guard.beforeProposal(sendJson, this.currentWallet);
+        const proposeStr: string = guard
+          ? await native.send(JSON.stringify(sendJson), guard.token)
+          : await native.send(JSON.stringify(sendJson));
         if (!proposeStr) {
           console.error("Internal Error propose");
           sendError = "Internal RPC Error: propose";
@@ -1181,7 +1185,8 @@ export default class RPC {
           }
           if (!sendError) {
             // creating the transaction
-            const sendStr: string = await native.confirm();
+            if (guard) await guard.beforeConfirmation(sendJson, this.currentWallet, proposeJSON.fee);
+            const sendStr: string = guard ? await native.confirm(guard.token) : await native.confirm();
             if (!sendStr) {
               console.error("Internal Error confirm");
               sendError = "Internal RPC Error: confirm";
@@ -1200,6 +1205,8 @@ export default class RPC {
       } catch (error) {
         console.error(`Critical Error send ${error}`);
         sendError = `Error: send ${error}`;
+      } finally {
+        if (guard && !sendTxids) await native.clear_proposal(guard.token);
       }
     });
 

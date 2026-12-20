@@ -76,6 +76,9 @@ const isDev = !app.isPackaged;
 const APP_ORIGIN = appOriginFor(isDev);
 // Before any handler registers, so none slips past it.
 guardIpcHandle(ipcMain, APP_ORIGIN);
+// A second, isolated window must never receive wallet events or parent wallet dialogs.
+let walletWindow;
+const deferWalletClose = require("./workproof-records.cjs").register(require("electron"), () => walletWindow);
 const isTrustedSender = (event) => isTrustedSenderFrom(event, APP_ORIGIN);
 
 // Is the main process's event loop the thing that stalls?
@@ -557,7 +560,7 @@ let _lastScanSourceDir = null;
 
 function handleZcashUri(uri) {
   if (!uri || !uri.startsWith("zcash:")) return;
-  const win = BrowserWindow.getAllWindows()[0];
+  const win = walletWindow;
   if (win) {
     win.webContents.send("payuri", uri);
   } else {
@@ -633,7 +636,7 @@ if (process.platform === "darwin") {
     app.on("second-instance", (_event, argv) => {
       const uri = argv.find((a) => a.startsWith("zcash:"));
       if (uri) handleZcashUri(uri);
-      const win = BrowserWindow.getAllWindows()[0];
+      const win = walletWindow;
       if (win) {
         if (win.isMinimized()) win.restore();
         win.focus();
@@ -705,7 +708,7 @@ async function verifyDeviceUser(reason) {
   // or prompt that never returns used to strand the caller. The lock screen sat
   // on "Authenticating..." with the window already blurred, and no way forward.
   if (process.platform === "win32") {
-    const win = BrowserWindow.getAllWindows()[0] ?? null;
+    const win = walletWindow ?? null;
     try {
       const native = getNative();
       const availability = await withAuthTimeout(
@@ -786,7 +789,7 @@ let revealInFlight = false;
 async function confirmPresence(reason, { message, detail, button }) {
   const auth = await verifyDeviceUser(reason);
   if (auth.available) return auth.success;
-  const win = BrowserWindow.getAllWindows()[0];
+  const win = walletWindow;
   const options = {
     type: "warning",
     buttons: ["Cancel", button],
@@ -1006,7 +1009,7 @@ ipcMain.handle("saveSettings", async (_e, kv) => {
 // the same UX through the standard save panel — which only needs the
 // `files.user-selected.read-write` entitlement we already have.
 ipcMain.handle("save-png", async (_e, { dataUrl, suggestedName }) => {
-  const mainWindow = BrowserWindow.getAllWindows()[0] ?? null;
+  const mainWindow = walletWindow ?? null;
   const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
     title: "Save QR code",
     defaultPath: suggestedName,
@@ -1558,7 +1561,10 @@ for (const method of [
   "get_developer_donation_address",
   "get_zennies_for_zingo_donation_address",
 ]) {
-  ipcMain.handle(`native:${method}`, () => requireNative(method)[method]());
+  ipcMain.handle(`native:${method}`, () => {
+    if (method === "deinitialize") workproofAuthorization.reset();
+    return requireNative(method)[method]();
+  });
 }
 
 // Methods with parameters
@@ -1573,10 +1579,12 @@ ipcMain.handle("native:locate_wallet", (_e, uri, chain, perf, minConf, name, las
 });
 ipcMain.handle("native:init_new", (_e, server_uri, chain_hint, perf, min_conf, wallet_name) => {
   assertWalletName(wallet_name);
+  workproofAuthorization.reset();
   return requireNative("init_new").init_new(server_uri, chain_hint, perf, min_conf, wallet_name);
 });
 ipcMain.handle("native:init_from_seed", (_e, seed, birthday, server_uri, chain_hint, perf, min_conf, wallet_name) => {
   assertWalletName(wallet_name);
+  workproofAuthorization.reset();
   return requireNative("init_from_seed").init_from_seed(
     seed,
     birthday,
@@ -1589,6 +1597,7 @@ ipcMain.handle("native:init_from_seed", (_e, seed, birthday, server_uri, chain_h
 });
 ipcMain.handle("native:init_from_ufvk", (_e, ufvk, birthday, server_uri, chain_hint, perf, min_conf, wallet_name) => {
   assertWalletName(wallet_name);
+  workproofAuthorization.reset();
   return requireNative("init_from_ufvk").init_from_ufvk(
     ufvk,
     birthday,
@@ -1601,6 +1610,7 @@ ipcMain.handle("native:init_from_ufvk", (_e, ufvk, birthday, server_uri, chain_h
 });
 ipcMain.handle("native:init_from_b64", (_e, server_uri, chain_hint, perf, min_conf, wallet_name) => {
   assertWalletName(wallet_name);
+  workproofAuthorization.reset();
   return requireNative("init_from_b64").init_from_b64(server_uri, chain_hint, perf, min_conf, wallet_name);
 });
 ipcMain.handle("native:background_open", (_e, server_uri, chain_hint, perf, min_conf, wallet_name) => {
@@ -1707,7 +1717,7 @@ async function refreshMixnet() {
   const snapshot = snapshotFor(network);
   if (JSON.stringify(snapshot) !== JSON.stringify(mixnet.snapshot)) {
     mixnet.snapshot = snapshot;
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = walletWindow;
     if (win && !win.isDestroyed()) win.webContents.send("mixnet-status", snapshot);
   }
   return { network, snapshot };
@@ -1819,6 +1829,7 @@ ipcMain.handle("native:set_config_wallet_to_prod", (_e, perf, min_conf) =>
  */
 const SPEND_DECLINED = "The transaction was not authorized.";
 const SPEND_AUTHORIZATION_MS = 2 * 60 * 1000;
+const workproofAuthorization = require("./workproof-authorization.cjs")(SPEND_AUTHORIZATION_MS);
 let shieldProposed = false;
 let spendInFlight = false;
 let spendAuthorizedAt = 0;
@@ -1846,12 +1857,14 @@ async function guardedSpend(reason, run, preauthorized = false) {
     spendInFlight = false;
   }
 }
-ipcMain.handle("spend:authorize", async () => {
+ipcMain.handle("spend:authorize", async (event, token, output) => {
   if (spendInFlight) throw new Error("A transaction is already waiting for authorization.");
   spendInFlight = true;
   spendAuthorizedAt = 0;
   try {
+    const session = workproofAuthorization.session();
     const authorized = await askSpend("Authorize transaction");
+    if (token !== undefined) return authorized && workproofAuthorization.authorize(event.sender.id, token, output, session);
     spendAuthorizedAt = authorized ? Date.now() : 0;
     return authorized;
   } finally {
@@ -1868,19 +1881,22 @@ const answersWithoutError = (raw) => {
 
 ipcMain.handle("native:shield", async () => {
   shieldProposed = false;
-  const answer = await requireNative("shield").shield();
+  const answer = await workproofAuthorization.propose(undefined, undefined, undefined, () => requireNative("shield").shield());
   shieldProposed = answersWithoutError(answer);
   return answer;
 });
-ipcMain.handle("native:clear_proposal", () => {
+ipcMain.handle("native:clear_proposal", (event, token) => {
+  if (!workproofAuthorization.clear(event.sender.id, token)) return "";
   shieldProposed = false;
   return requireNative("clear_proposal").clear_proposal();
 });
-ipcMain.handle("native:confirm", async () => {
+ipcMain.handle("native:confirm", async (event, token) => {
+  if (token !== undefined && spendInFlight) throw new Error(SPEND_DECLINED);
+  const tagged = workproofAuthorization.take(event.sender.id, token);
   const shield = shieldProposed;
   shieldProposed = false;
-  const preauthorized = takeSpendAuthorization();
-  if (shield) return requireNative("confirm").confirm();
+  const preauthorized = tagged || takeSpendAuthorization();
+  if (shield && !tagged) return requireNative("confirm").confirm();
   try {
     return await guardedSpend("Authorize transaction", () => requireNative("confirm").confirm(), preauthorized);
   } catch (e) {
@@ -1890,9 +1906,9 @@ ipcMain.handle("native:confirm", async () => {
     throw e;
   }
 });
-ipcMain.handle("native:send", (_e, send_json) => {
+ipcMain.handle("native:send", (event, send_json, token) => {
   shieldProposed = false;
-  return requireNative("send").send(send_json);
+  return workproofAuthorization.propose(event.sender.id, token, send_json, () => requireNative("send").send(send_json));
 });
 // A deposit the provider must be able to attribute: the memo rides in an
 // OP_RETURN, and an empty one still asks for the transparent hop, which is
@@ -1944,7 +1960,7 @@ ipcMain.handle("wallet-dir:request", async () => {
     // os.userInfo().username is reliable regardless of sandbox and gives the real username.
     const realHome = path.join("/Users", os.userInfo().username);
     const zcashDir = path.join(realHome, "Library", "Application Support", "Zcash");
-    const mainWindow = BrowserWindow.getAllWindows()[0] ?? null;
+    const mainWindow = walletWindow ?? null;
     wdLog(`zcashDir=${zcashDir} mainWindow=${mainWindow ? "ok" : "null"}`);
 
     // Return stored bookmark if available (subsequent launches).
@@ -2116,7 +2132,7 @@ ipcMain.handle("wallet-dir:path", () => {
 ipcMain.handle("wallet-dir:change", async () => {
   if (process.platform !== "darwin" || !process.mas) return { ok: false, reason: "not-mas" };
 
-  const mainWindow = BrowserWindow.getAllWindows()[0] ?? null;
+  const mainWindow = walletWindow ?? null;
 
   const { response } = await dialog.showMessageBox(mainWindow, {
     type: "warning",
@@ -2230,7 +2246,7 @@ ipcMain.handle("import:scan", async () => {
   const isInSandbox = process.mas || !!process.env.FLATPAK_ID;
   if (!isInSandbox) return { ok: false, reason: "not-sandboxed" };
 
-  const mainWindow = BrowserWindow.getAllWindows()[0] ?? null;
+  const mainWindow = walletWindow ?? null;
 
   let defaultPath;
   if (process.mas) {
@@ -2447,7 +2463,7 @@ ipcMain.handle("import:apply", async (_e, { sourceDir, choices }) => {
   logImp(`from=${sourceDir} ${JSON.stringify(results)}`);
 
   // app.relaunch() is unreliable in MAS sandbox — ask the user to reopen instead.
-  const mainWindow = BrowserWindow.getAllWindows()[0] ?? null;
+  const mainWindow = walletWindow ?? null;
   await dialog.showMessageBox(mainWindow, {
     type: "info",
     title: "Import complete",
@@ -2522,6 +2538,11 @@ function createWindow() {
       // it, because nothing was slow. The renderer was asleep.
       backgroundThrottling: false,
     },
+  });
+
+  walletWindow = mainWindow;
+  mainWindow.once("closed", () => {
+    if (walletWindow === mainWindow) walletWindow = undefined;
   });
 
   const ignore = process.platform !== "darwin";
@@ -2603,6 +2624,10 @@ function createWindow() {
   }
 
   mainWindow.on("close", (event) => {
+    if (deferWalletClose(mainWindow)) {
+      event.preventDefault();
+      return;
+    }
     // If we are clear to close, then return and allow everything to close
     if (proceedToClose) {
       return;
