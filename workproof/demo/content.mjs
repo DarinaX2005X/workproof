@@ -59,7 +59,9 @@ const market = text`
 
   We would like two quick ideas in the first week, one developed sketch in the second and the separated files in the third.
   Our team meets on Tuesdays, so comments come on Wednesday morning. If something in the plan does not fit how you work, say
-  so early and we will move the dates.`;
+  so early and we will move the dates.
+
+  We print six hundred of the small version and forty of the large one, and you will get five of each.`;
 
 const schedule = text`
   Our listeners ask for the programme schedule on paper, and the sheet we have now is a spreadsheet somebody printed in 2019.
@@ -77,7 +79,11 @@ const schedule = text`
   volunteer can update when a show changes its time. The fonts need to be free to use.
 
   We are volunteers, so answers sometimes take two days. In return nobody here will ask you to make the logo bigger. If this
-  goes well we have a second job in spring, a set of stickers for the fundraising week.`;
+  goes well we have a second job in spring, a set of stickers for the fundraising week.
+
+  Please plan one evening to show us the rough drawings by video, because the presenters want to see them together and some of
+  them have strong feelings about their show. After that meeting one person collects all the comments and sends you a single
+  list. We print four hundred sheets at a shop around the corner, and the first one goes on the wall of the studio.`;
 
 const labels = text`
   We sell eleven blends of tea and nine spice mixes, and the labels were made by four different people over six years. We want
@@ -97,7 +103,9 @@ const labels = text`
   Please start with three blends, a light one, a smoky one and a spice mix. We will put the printed samples on the shelf in
   the shop for a week, listen to what people say and then agree on changes before you draw the other seventeen. In your
   proposal, tell us which of your earlier jobs is closest to this and whether that client came back. We would like to work
-  with the same person again for the autumn blends and the winter gift box.`;
+  with the same person again for the autumn blends and the winter gift box.
+
+  We answer questions on weekdays until four in the afternoon.`;
 
 const photos = text`
   We are moving the shop to a new website and need consistent photographs of thirty products. Twenty are round tins, seven are
@@ -116,7 +124,10 @@ const photos = text`
 
   We need web files with a long side of 2400 pixels and print files for the six scenes. File names should match the product
   codes on the packing list. One round of retouching notes is included, and anything beyond that we will agree on and pay for
-  separately. A short test with three products before the full set would make both of us more comfortable.`;
+  separately. A short test with three products before the full set would make both of us more comfortable.
+
+  The new website opens in the second week of February, so we need the front views first and the scenes a week later. If you
+  can only do one of the two parts, tell us which one. We would still like to hear from you.`;
 
 const booklet = text`
   Every December we send our subscribers a small booklet instead of a card. This year it is a collection of twelve short
@@ -135,7 +146,11 @@ const booklet = text`
   rest should be quick. We proofread on paper, so plan three days for the post in each direction.
 
   The final delivery is a PDF for the printer with three millimetres of bleed and the working file for our archive. The print
-  run is 1,400 copies, and you will get twenty of them.`;
+  run is 1,400 copies, and you will get twenty of them.
+
+  The envelopes are already printed, so the date cannot move. The booklet has to reach the printer by the tenth of December. If
+  something goes wrong on our side, we will cut the two texts that can wait for next year and not your time. Please keep a note
+  of the fonts and their licences, because we want to make a second volume with the same look.`;
 
 const cover = text`
   The programme about winter storms runs for eight weeks and needs one cover picture for the website, the podcast feed and a
@@ -307,5 +322,7 @@ I am new to freelancing, so there are no confirmed jobs on my profile yet. I can
 
     Please tell us in your proposal which of our shows you listened to and what you would draw for it. It does not need to be
     flattering. We can pay the full amount as soon as the files are accepted, and the drawings stay yours to show
-    anywhere after the fundraising week starts.`}
+    anywhere after the fundraising week starts.
+
+    The week begins on the fourteenth of March, and the sheets need to be in our hands ten days earlier.`}
 ];

@@ -75,7 +75,7 @@ function verdict({status,asOf}) {
     default: return 'Does not match what the client signed. Do not count it.';
   }
 }
-const words = r => `<strong dir="auto">${e(r.title)}</strong><span dir="auto">${e(r.work)} · ${e(r.period)}</span>`;
+const words = r => `<p><strong dir="auto">${e(r.title)}</strong></p><p dir="auto">${e(r.work)} · ${e(r.period)}</p>`;
 function summary(group) {
   if (group.jobs > 1) return `${group.jobs} separate jobs confirmed. Repeat work for the same client.`;
   if (group.jobs === 1) return '1 job confirmed.';
@@ -85,7 +85,7 @@ function summary(group) {
 // listed apart, without the name it claims.
 async function groups(findings, clients, controls = () => '') {
   const row = item => `<li class="cw-item" data-status="${e(item.status)}">${words(item.record)}
-    <span class="cw-verdict">${UI.icon(stands(item) ? 'check' : 'alert')} ${e(verdict(item))}</span>${controls(item)}</li>`;
+    <p class="cw-verdict">${UI.icon(stands(item) ? 'check' : 'alert')} ${e(verdict(item))}</p>${controls(item)}</li>`;
   const parts = await Promise.all(groupWork(findings).map(async group => {
     const client = clients.find(c => c.pin.issuer === group.issuer);
     return `<section class="cw-client" data-jobs="${group.jobs}">
@@ -172,7 +172,7 @@ async function beforeDelivery(form, job) {
 }
 
 const statement = r => `<blockquote class="cw-words">${words(r)}
-  <span>“${e(r.statement)}”, signed by <b dir="auto">${e(r.label)}</b> on ${day(r.issuedAt)}</span></blockquote>`;
+  <p>“${e(r.statement)}”, signed by <b dir="auto">${e(r.label)}</b> on ${day(r.issuedAt)}</p></blockquote>`;
 const panel = (title,body) => `<section class="payment cw-panel"><h3>${title}</h3>${body}</section>`;
 
 async function clientRoom({job,room}, partner) {

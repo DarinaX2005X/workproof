@@ -1,0 +1,263 @@
+// The whole confirmed-work journey in a real browser, with two accounts and a
+// visitor who has none. It uses its own server, port and temporary data.
+//   node workproof/test/journey.mjs [--headed] [--shots DIR]
+// Needs Playwright, installed locally or globally, and any Chromium browser.
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {execSync} from 'node:child_process';
+import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {once} from 'node:events';
+import {parseArgs} from 'node:util';
+import {createServer} from '../server/main.mjs';
+
+const {values} = parseArgs({options:{headed:{type:'boolean'},shots:{type:'string'}}});
+function playwright() {
+  for (const base of [import.meta.url,() => execSync('npm root -g',{encoding:'utf8'}).trim() + path.sep]) {
+    try { return createRequire(typeof base === 'function' ? base() : base)('playwright'); } catch { /* next place */ }
+  }
+  console.error('Install Playwright first with: npm install --global playwright');
+  process.exit(2);
+}
+const {chromium} = playwright();
+const launch = async () => {
+  for (const channel of [undefined,'chrome','msedge']) {
+    try { return await chromium.launch({headless:!values.headed,channel}); } catch { /* next browser */ }
+  }
+  throw Error('No Chromium browser found. Run: npx playwright install chromium');
+};
+
+const dir = await mkdtemp(path.join(tmpdir(),'workproof-journey-'));
+const server = await createServer({dir});
+server.listen(0,'127.0.0.1');
+await once(server,'listening');
+const origin = 'http://127.0.0.1:' + server.address().port;
+const browser = await launch();
+const problems = [];
+let shot = 0;
+
+async function person() {
+  const context = await browser.newContext({viewport:{width:1280,height:900}});
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  page.on('pageerror',error => problems.push(error.message));
+  page.on('console',m => { if (m.type() === 'error' && !/status of (4\d\d)/.test(m.text())) problems.push(m.text()); });
+  return page;
+}
+async function account(handle,alias) {
+  const page = await person();
+  await page.goto(origin);
+  await page.fill('[name=handle]',handle);
+  await page.fill('[name=password]','local test only ' + handle);
+  await page.click('#access .primary');
+  await page.click('[data-gallery=editProfile]');
+  await page.fill('.id-studio [name=alias]',alias);
+  await page.fill('.id-studio [name=skills]','Illustration');
+  await page.check('.id-studio [name=visible]');
+  await page.click('.id-studio [type=submit]');
+  await page.waitForSelector('.gallery h1');
+  return page;
+}
+async function step(name,page,work) {
+  await work();
+  if (values.shots) {
+    await mkdir(values.shots,{recursive:true});
+    await page.screenshot({path:path.join(values.shots,`${String(++shot).padStart(2,'0')}-${name.replace(/[^a-z0-9]+/gi,'-')}.png`),fullPage:true});
+  }
+  console.log('ok  ' + name);
+}
+const action = (page,name) => page.locator(`form[data-jb-action=${name}]`);
+const refresh = page => page.click('[data-jb-refresh]');
+const text = (page,selector) => page.locator(selector).innerText();
+async function saved(page,click) {
+  const [file] = await Promise.all([page.waitForEvent('download'),click()]);
+  return file.path();
+}
+
+try {
+  const client = await account('client','Alpine Press'), artist = await account('artist','Mika');
+  const phrase = 'correct horse battery staple', clientPhrase = 'a separate phrase for signing';
+  const due = new Date(Date.now() + 20 * 86400000).toISOString().slice(0,10);
+
+  async function acceptedJob(title,first) {
+    await client.click('[data-go="/post"]');
+    await client.fill('[name=title]',title);
+    await client.fill('[name=skill]','Illustration');
+    await client.fill('[name=brief]','Private brief.');
+    await client.fill('[name=amount]','0.31');
+    await client.fill('[name=due]',due);
+    await action(client,'publish').locator('[type=submit]').click();
+    await client.waitForSelector('.hire-client');
+    const url = client.url();
+    await artist.goto(url);
+    await artist.fill('[data-jb-action=apply] [name=message]','I can do this.');
+    await action(artist,'apply').locator('[type=submit]').click();
+    await artist.waitForSelector('text=Your application');
+    await refresh(client);
+    await client.click('[data-hire-open]');
+    await client.click('.hire-decision [type=submit]');
+    await action(client,'agree').locator('[type=submit]').click();
+    await client.waitForSelector('text=Waiting for Mika to agree');
+    await artist.goto(url);
+    await action(artist,'agree').locator('[type=submit]').click();
+    await artist.fill('[data-jb-action=submit] [name=text]','Private delivery.');
+    assert.equal(await artist.locator('[data-cw-receive]').count(),first ? 1 : 0);
+    if (first) await artist.fill('[data-cw-receive] [data-cw-pass]',phrase);
+    await action(artist,'submit').locator('[type=submit]').click();
+    await artist.waitForSelector('text=Waiting for Alpine Press to review');
+    await refresh(client);
+    await client.click('.rm-accept summary');
+    await action(client,'accept').locator('[type=submit]').click();
+    await client.waitForSelector('[data-cw-form=compose]');
+    return url;
+  }
+  async function confirm(title) {
+    await client.fill('[data-cw-form=compose] [name=title]',title);
+    await client.click('[data-cw-form=compose] [type=submit]');
+    const words = await text(client,'.cw-panel');
+    assert.match(words,/Work accepted/);
+    assert.match(words,/0\.31 ZEC/); // Named as staying out.
+    await client.fill('[data-cw-form=sign] [data-cw-pass]',clientPhrase);
+    await client.click('[data-cw-form=sign] [type=submit]');
+    await client.waitForSelector('text=You confirmed this job');
+  }
+
+  const first = await acceptedJob('Secret launch one',true);
+  await step('client reads the exact words and signs in the room',client,() => confirm('Seed packet drawings'));
+  await step('freelancer accepts and shows it',artist,async () => {
+    await artist.goto(first);
+    await artist.click('[data-cw=accept][data-shown]');
+    await artist.waitForSelector('text=This is in your confirmed work');
+  });
+  await client.reload();
+  await acceptedJob('Secret launch two',false);
+  await step('second job after a reload uses the same signing key',client,() => confirm('Market poster'));
+  await step('two jobs read as repeat work for one client',artist,async () => {
+    await artist.goto(origin + '/profile');
+    await artist.click('.cw-waiting button');
+    await artist.click('[data-cw=accept][data-shown]');
+    await artist.waitForSelector('text=This is in your confirmed work');
+    await artist.goto(origin + '/profile');
+    assert.equal(await artist.locator('#confirmed-work .cw-client').count(),1);
+    assert.match(await text(artist,'#confirmed-work'),/2 separate jobs confirmed\. Repeat work/);
+  });
+
+  const buyer = await account('buyer','Juniper Row');
+  await step('another member sees it on the profile, apart from the portfolio',buyer,async () => {
+    await buyer.click('[data-go="/people"]');
+    await buyer.click('.people-row:has-text("Mika")');
+    const page = await text(buyer,'.people-detail');
+    assert.match(page,/2 separate jobs confirmed/);
+    assert.doesNotMatch(page,/Secret launch|0\.31/);
+  });
+  let comparison;
+  await step('a client comparing applicants sees it',buyer,async () => {
+    await buyer.click('[data-go="/post"]');
+    for (const [name,value] of Object.entries({title:'Labels',skill:'Illustration',brief:'Tea labels',amount:'1',due})) await buyer.fill(`[name=${name}]`,value);
+    await action(buyer,'publish').locator('[type=submit]').click();
+    await buyer.waitForSelector('.hire-client');
+    comparison = buyer.url();
+    await artist.goto(comparison);
+    await artist.fill('[data-jb-action=apply] [name=message]','Hello.');
+    await action(artist,'apply').locator('[type=submit]').click();
+    await artist.waitForSelector('text=Your application');
+    await buyer.goto(comparison);
+    assert.match(await text(buyer,'.hire-candidate'),/Repeat work for the same client/);
+  });
+
+  const visitor = await person();
+  await visitor.goto(origin + '/proof/check/');
+  await visitor.fill('#audience','Kite Studio');
+  await visitor.click('#request-form button');
+  const request = await visitor.inputValue('#request');
+  let file;
+  await step('freelancer answers a request with one file',artist,async () => {
+    await artist.goto(origin + '/profile');
+    await artist.click('[data-cw=share]');
+    for (const box of await artist.locator('[data-cw-pick]').all()) await box.check();
+    await artist.fill('[data-cw-request]',request);
+    assert.match(await text(artist,'[data-cw-audience]'),/Kite Studio/);
+    await artist.fill('[data-cw-form=share] [data-cw-pass]',phrase);
+    file = await saved(artist,() => artist.click('[data-cw-form=share] [type=submit]'));
+    assert.doesNotMatch(await readFile(file,'utf8'),/Secret launch|0\.31|WP1:|ciphertext/);
+  });
+  const answer = () => text(visitor,'#answer');
+  const open = async source => { await visitor.setInputFiles('#file',source); await visitor.waitForSelector('#answer:not([hidden]) h2'); };
+  await step('a visitor without an account learns the client is unchecked',visitor,async () => {
+    await open(file);
+    assert.match(await answer(),/client is not checked.*repeat work for one client.*made for you/s);
+  });
+  await step('the marketplace confirms the key on request',visitor,async () => {
+    await visitor.click('text=Ask Workproof');
+    await visitor.waitForSelector('text=2 jobs confirmed by Alpine Press');
+    assert.match(await answer(),/does not check who runs that account.*/s);
+  });
+  await step('a wrong client code is refused and the right one is remembered',visitor,async () => {
+    await client.click('summary:has-text("Your client code")');
+    const code = await text(client,'.cw-panel code');
+    await visitor.click('summary:has-text("Make sure it is really")');
+    await visitor.fill('#answer form input','AAAA-BBBB-CCCC-DDDD');
+    await visitor.click('#answer form button');
+    await visitor.waitForSelector('text=This code does not match');
+    await visitor.fill('#answer form input',code.toLowerCase());
+    await visitor.click('#answer form button');
+    await visitor.waitForSelector('text=You checked this client');
+  });
+  await step('the same answer does not count twice',visitor,async () => {
+    await open(file);
+    assert.match(await answer(),/This is a copy/);
+  });
+  await step('a changed file is called out',visitor,async () => {
+    const changed = JSON.parse(await readFile(file,'utf8'));
+    changed.presentation.records[0].payload.title = 'Complete rebrand';
+    const copy = path.join(dir,'changed.json');
+    await writeFile(copy,JSON.stringify(changed));
+    await open(copy);
+    assert.match(await answer(),/^Do not rely on this file/);
+  });
+  await step('client withdraws the second confirmation',client,async () => {
+    await client.click('summary:has-text("Withdraw this confirmation")');
+    await client.fill('[data-cw-form=withdraw] [data-cw-pass]','the wrong phrase entirely');
+    await client.click('[data-cw-form=withdraw] [type=submit]');
+    await client.waitForSelector('text=does not open your confirmations');
+    await client.fill('[data-cw-form=withdraw] [data-cw-pass]',clientPhrase);
+    await client.click('[data-cw-form=withdraw] [type=submit]');
+    await client.waitForSelector('text=You withdrew your confirmation');
+  });
+  await step('the withdrawal shows on the profile and in the comparison',buyer,async () => {
+    await buyer.goto(comparison);
+    assert.match(await text(buyer,'.hire-candidate'),/1 job confirmed.*Withdrawn by client/s);
+    await buyer.click('[data-go="/people"]');
+    await buyer.click('.people-row:has-text("Mika")');
+    assert.match(await text(buyer,'.people-detail'),/Withdrawn by client/);
+  });
+  await step('the old file shows the withdrawal once the newest list is fetched',visitor,async () => {
+    await open(file);
+    await visitor.click('text=Ask Workproof');
+    await visitor.waitForSelector('text=1 job confirmed by Alpine Press');
+    assert.match(await answer(),/taken back by the client/);
+  });
+  await step('both encrypted backups can be saved',artist,async () => {
+    await client.goto(origin + '/profile');
+    await client.click('summary:has-text("Your client code")');
+    const key = JSON.parse(await readFile(await saved(client,() => client.click('[data-cw=backup-client]')),'utf8'));
+    await artist.goto(origin + '/profile');
+    await artist.click('[data-cw=backup-own]');
+    await artist.fill('[data-cw-form=backup] [data-cw-pass]',phrase);
+    const own = JSON.parse(await readFile(await saved(artist,() => artist.click('[data-cw-form=backup] [type=submit]')),'utf8'));
+    for (const vault of [key,own]) assert.equal(vault.cipher,'AES-256-GCM');
+  });
+  assert.deepEqual(problems,[],'the pages reported errors');
+  console.log('The whole journey works.');
+} catch (error) {
+  console.error(error);
+  if (problems.length) console.error('Page errors',problems);
+  if (values.shots) for (const [i,context] of browser.contexts().entries()) for (const page of context.pages()) await page.screenshot({path:path.join(values.shots,`failed-${i}.png`),fullPage:true}).catch(() => {});
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+  await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+}
