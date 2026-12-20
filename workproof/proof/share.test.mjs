@@ -107,3 +107,43 @@ test('damaged input gets a useful answer',() => {
   assert.throws(() => readShare('{"kind":'),/damaged/);
   assert.throws(() => readShare('{"kind":"workproof.share.v1"}'),/not a complete/);
 });
+
+test('an unverified record never names, creates or joins a client',async () => {
+  const {client,holder,records:[genuine]} = await world();
+  const statuses = await client.snapshot(), pins = client.pins();
+  const forged = structuredClone(genuine);
+  Object.assign(forged.payload,{label:'Big Name',keyVersion:2,title:'Global campaign'});
+  const open = records => ({v:1,type:'presentation',network:'testnet',records,request:null,responses:[]});
+  const ways = [{trusted:trust(pins)},{listed:pins},{}];
+  for (const [records,jobs] of [[[forged,genuine],1],[[genuine,forged],1],[[forged],0]]) {
+    for (const options of ways) {
+      const review = await reviewShare(makeShare(open(records),statuses,pins),options);
+      const text = JSON.stringify(explain(review));
+      assert.doesNotMatch(text,/Big Name/);
+      assert.equal(explain(review).headline,'Do not rely on this file');
+      assert.deepEqual(review.clients.map(c => [c.label,c.jobs]),jobs ? [['Fennel Press',1]] : []);
+      assert.equal(review.unverified.length,1);
+      assert.equal(review.unverified[0].record.title,'Global campaign');
+    }
+  }
+  // The same trick with a key the file brings along for its own extra version.
+  const fake = await world('Big Name');
+  const second = {...fake.client.pins()[0],keyVersion:2};
+  const review = await reviewShare(makeShare(open([forged,genuine]),statuses,[...pins,second]),{trusted:trust(pins)});
+  assert.equal(explain(review).headline,'Do not rely on this file');
+  assert.doesNotMatch(JSON.stringify(explain(review)),/Big Name/);
+  assert.ok(holder);
+});
+
+test('one client who used two freelancer keys is still one client',async () => {
+  const {client,holder,records:[mine]} = await world();
+  const someone = await createHolder({issuer:'fennel'});
+  const theirs = await client.issue({accepted:accepted(),contact:someone.contact(),statement:WORK_STATEMENT,
+    title:'Crate labels',work:'Illustration',period:'2026'});
+  const packet = {v:1,type:'presentation',network:'testnet',records:[mine,theirs],request:null,responses:[]};
+  const answer = explain(await reviewShare(makeShare(packet,await client.snapshot(),client.pins()),{trusted:trust(client.pins())}));
+  assert.equal(answer.headline,'2 jobs confirmed by Fennel Press');
+  assert.match(answer.lines.join(' '),/may belong to different people/);
+  assert.doesNotMatch(answer.lines.join(' '),/repeat work/);
+  assert.ok(holder);
+});

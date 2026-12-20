@@ -65,13 +65,21 @@ export function readShare(bytes) {
   catch { throw new Error('This is not a complete Workproof file. Ask the freelancer to save it again.'); }
 }
 
-// Jobs are grouped by client and by the freelancer key that client used. Two
-// confirmed jobs in one group are repeat work. Milestones of one job count once.
+// The signature was checked against a key and the name matches that key. Every
+// other status is an unproven claim, whatever client it mentions.
+const authentic = new Set(['active','stale','revoked','superseded','expired','unknown-status','rollback','duplicate','conflict']);
+export const proven = finding => authentic.has(finding.status);
+// Proven, and no withdrawal is known. The last word on that may be old.
+export const stands = finding => ['active','stale'].includes(finding.status);
+
+// Groups proven records by client and by the freelancer key that client used.
+// Two confirmed jobs in one group are repeat work. Milestones of one job count
+// once. Unproven records never name, create or join a group.
 export function groupWork(findings) {
   const groups = new Map();
-  for (const finding of findings) {
+  for (const finding of findings.filter(proven)) {
     const {issuer,label,holder,engagement} = finding.record;
-    const key = issuer + ':' + holder;
+    const key = [issuer,label,holder].join('\n');
     if (!groups.has(key)) groups.set(key,{issuer,label,holder,items:[],jobs:new Set()});
     const group = groups.get(key);
     group.items.push(finding);
@@ -79,8 +87,6 @@ export function groupWork(findings) {
   }
   return [...groups.values()].map(({jobs,...group}) => ({...group,jobs:jobs.size}));
 }
-// The signature holds and no withdrawal is known. The status may be old.
-export const stands = finding => ['active','stale'].includes(finding.status);
 
 const samePin = (a,b) => ['issuer','label','keyVersion','publicKey','statusKey'].every(key => a[key] === b[key]);
 
@@ -104,40 +110,44 @@ export async function reviewShare(share, {trusted = [], listed = [], statuses = 
   const own = await verifyPresentation({...share.presentation,request:null,responses:[]},
     {pins:share.issuers,statuses:share.statuses,now});
   const findings = result.findings.map((finding,i) => {
-    const {issuer} = finding.record;
+    const {issuer,keyVersion} = finding.record;
     const trust = basis.get(issuer) || 'unchecked';
     if (trust === 'unchecked') {
-      const inner = own.findings[i];
-      const status = inner.status === 'issuer-mismatch' ? 'invalid-signature' : inner.status;
-      return {...finding,status,asOf:inner.asOf,valid:false,trust};
+      const {status,asOf} = own.findings[i];
+      return {...finding,status:status === 'unknown-issuer' ? 'no-key' : status,asOf,valid:false,trust};
     }
-    const claimed = share.issuers.find(pin => pin.issuer === issuer);
+    if (proven(finding)) return {...finding,trust};
     const pin = pins.find(p => p.issuer === issuer);
-    if (claimed && !samePin(claimed,pin)) return {...finding,status:'other-key',valid:false,trust};
-    return {...finding,trust};
+    const claimed = share.issuers.find(p => p.issuer === issuer && p.keyVersion === keyVersion);
+    const foreign = finding.status === 'unknown-issuer' || (claimed && !samePin(claimed,pin));
+    return {...finding,status:foreign ? 'other-key' : finding.status,trust};
   });
   const clients = groupWork(findings).map(group => ({...group,trust:group.items[0].trust,
-    claimed:share.issuers.find(pin => pin.issuer === group.issuer) || null}));
-  return {clients,findings,control:result.control,reason:result.reason,state:result.state};
+    claimed:share.issuers.find(p => p.issuer === group.issuer && p.keyVersion === group.items[0].record.keyVersion) || null}));
+  const unverified = findings.filter(f => !proven(f));
+  return {clients,unverified,findings,control:result.control,reason:result.reason,state:result.state};
 }
 
 const count = (n,one,many = one + 's') => n + ' ' + (n === 1 ? one : many);
-const broken = ['invalid-signature','issuer-mismatch','other-key','conflict','future'];
 
 // Words for someone who has never seen a signature. Order matters: whatever
 // makes the file unsafe comes first, what it cannot show comes last.
 export function explain({clients,findings,control,reason}) {
-  const bad = findings.filter(f => broken.includes(f.status));
+  const bad = findings.filter(f => !proven(f) || f.status === 'conflict');
   const gone = findings.filter(f => ['revoked','superseded'].includes(f.status));
   const good = findings.filter(stands);
   const lines = [];
-  for (const client of clients) {
-    if (!client.jobs) continue;
+  const names = clients.filter(c => c.jobs);
+  const separate = new Set(names.map(c => c.issuer)).size;
+  for (const client of names) {
     const again = client.jobs > 1 ? ' for the same freelancer. This is repeat work for one client' : '';
     const jobs = count(client.jobs,client.jobs > 1 ? 'separate job' : 'job');
     lines.push(client.trust === 'unchecked' ?
       `Someone using the name ${client.label} signed ${jobs}${again}. You have not checked who that is.` :
       `${client.label} confirmed ${jobs}${again}.`);
+  }
+  if (names.length > separate) {
+    lines.push('One client used different codes for the freelancer here, so these jobs may belong to different people.');
   }
   if (gone.length) lines.push(gone.length === findings.length && gone.length === 1 ? 'The client took this confirmation back. Do not count it.' :
     count(gone.length,'confirmation was','confirmations were') + ' taken back by the client. Do not count ' + (gone.length === 1 ? 'it.' : 'them.'));
@@ -146,9 +156,14 @@ export function explain({clients,findings,control,reason}) {
   if (bad.length) {
     tone = 'bad';
     headline = 'Do not rely on this file';
-    lines.unshift(bad.some(f => f.status === 'other-key') ?
-      'It is signed with a different key from the one known for this client. Someone else may be using the client’s name.' :
-      count(bad.length,'entry does','entries do') + ' not match what was signed. The text may have been changed afterwards.');
+    const has = status => bad.some(f => f.status === status);
+    const some = count(bad.length,'entry','entries');
+    lines.unshift(has('other-key') ?
+      some + ' used the ID of a client you can check, without that client’s key. Someone else may have added this.' :
+      has('no-key') ? some + ' came without any key to check the signature. Anyone could have written this.' :
+      has('conflict') ? 'Two entries describe the same job differently. Ask the client which one is right.' :
+      has('future') ? some + ' carried a date in the future. Check the clock on this computer, then ask for a new file.' :
+      some + ' did not match what was signed. The text may have been changed afterwards.');
   } else if (!good.length) {
     tone = gone.length ? 'bad' : 'unsure';
     headline = gone.length ? 'Withdrawn by the client' : 'Nothing here can be confirmed';
@@ -160,8 +175,7 @@ export function explain({clients,findings,control,reason}) {
     headline = 'The file is intact, but the client is not checked';
   } else {
     const jobs = clients.reduce((sum,c) => sum + c.jobs,0);
-    const names = clients.filter(c => c.jobs);
-    headline = `${count(jobs,'job')} confirmed by ${names.length === 1 ? names[0].label : count(names.length,'client')}`;
+    headline = `${count(jobs,'job')} confirmed by ${separate === 1 ? names[0].label : count(separate,'client')}`;
   }
   lines.push({
     verified:'The freelancer answered your request, so this file was made for you by the person who holds these confirmations.',
