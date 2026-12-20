@@ -960,6 +960,15 @@ ipcMain.handle("zns:resolve", async (_e, name, chain) => {
   }
 });
 
+// Workproof checks an explicitly testnet, previously agreed registration
+// against the full registry. This does not authorize payment or contact.
+ipcMain.handle("workproof:zns-recheck", (_e, input) =>
+  require("./workproof-zns.cjs").recheck(input),
+);
+ipcMain.handle("workproof:zns-snapshot", (_e, input) =>
+  require("./workproof-zns.cjs").observe(input),
+);
+
 ipcMain.handle("loadSettings", async () => {
   const all = settings.getSync("all");
   const requireDeviceAuth = await getRequireAuth();
