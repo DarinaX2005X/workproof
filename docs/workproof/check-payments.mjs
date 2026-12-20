@@ -25,7 +25,8 @@ const LIMITS =
 /** The records when the file is usable, or a sentence saying why it is not. */
 export function readEvidence(value) {
   const rows = value?.payments;
-  if (value?.network !== "Zcash public testnet") return { error: "The evidence file does not name the public testnet." };
+  if (value?.network !== "Zcash public testnet")
+    return { error: "The evidence file does not name the public testnet." };
   if (!Array.isArray(rows) || rows.length === 0) return { error: "The evidence file lists no payments." };
   for (const row of rows) {
     if (typeof row?.label !== "string" || !row.label.trim()) return { error: "A payment has no label." };
@@ -152,7 +153,11 @@ async function ask(service, records, timeoutMs) {
         const ids = block
           .filter(([id]) => id === 7)
           .map(([, tx]) => fields(tx).find(([id]) => id === 2)?.[1])
-          .map((id) => Buffer.from(id ?? []).reverse().toString("hex"));
+          .map((id) =>
+            Buffer.from(id ?? [])
+              .reverse()
+              .toString("hex"),
+          );
         const time = block.find(([id]) => id === 5)?.[1];
         results.push({ ...row, found: ids.includes(row.txid), time });
       }
