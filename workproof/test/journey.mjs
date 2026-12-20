@@ -113,6 +113,10 @@ try {
     return url;
   }
   async function confirm(title) {
+    await client.fill('[data-cw-form=compose] [name=title]',title + ', paid in full');
+    await client.click('[data-cw-form=compose] [type=submit]');
+    await client.waitForSelector('text=Your words mention money');
+    await client.click('[data-cw=edit]');
     await client.fill('[data-cw-form=compose] [name=title]',title);
     await client.click('[data-cw-form=compose] [type=submit]');
     await client.waitForSelector('[data-cw-form=sign]');

@@ -74,6 +74,16 @@ function array(items, max, min = 0) {
   check(Array.isArray(items) && items.length >= min && items.length <= max &&
     Object.keys(items).length === items.length, 'Invalid list length');
 }
+const hidden = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u;
+// Signed words cannot hold characters nobody sees, because two texts that look the
+// same would differ. Returns words for the sign that contains one, or an empty string.
+export function hiddenIn(s) {
+  for (const {segment} of new Intl.Segmenter('en',{granularity:'grapheme'}).segment(s)) {
+    if (!hidden.test(segment)) continue;
+    return segment.replace(new RegExp(hidden,'gu'),'').trim() ? `“${segment}”` : 'the invisible character';
+  }
+  return '';
+}
 function text(s, max) {
   check(typeof s === 'string' && s.length > 0 && s.length <= max && s.trim() === s &&
     s.isWellFormed() && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(s), 'Invalid text');

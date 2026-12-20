@@ -1,7 +1,7 @@
 // Client confirmations inside the marketplace. The server stores signed public
 // statements, signed status lists and vaults it cannot open. It checks what it
 // stores, and every browser checks it again.
-import {id as randomId, WORK_STATEMENT, present, validatePins, validateStatuses, verifyPresentation, verifyStatus} from '../proof/core.mjs';
+import {hiddenIn, id as randomId, WORK_STATEMENT, present, validatePins, validateStatuses, verifyPresentation, verifyStatus} from '../proof/core.mjs';
 import {validateVault} from '../proof/studio/vault.mjs';
 
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -140,7 +140,8 @@ async function confirm(ctx, job) {
     pin = {issuer,label:body.client?.label,keyVersion:1,publicKey:body.client?.publicKey,
       statusKey:body.client?.statusKey,source:'New client'};
     parsed(fail,() => validatePins([pin]));
-    if (pin.label !== job.name) fail(400,'Sign with the name you used for this job.');
+    const name = hiddenIn(job.name) ? db.prepare('SELECT alias FROM profiles WHERE uid=?').get(uid)?.alias : job.name;
+    if (pin.label !== name) fail(400,'Sign with the name you used for this job.');
     if (body.version !== 0) fail(409,'Your signing keys are no longer on this server.');
     if (db.prepare('SELECT 1 FROM client_signing WHERE label=?').get(pin.label)) {
       fail(409,'Another client already signs confirmations under this name.');

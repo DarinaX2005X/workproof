@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createRequest, WORK_STATEMENT, PAID_STATEMENT } from './core.mjs';
 import { createIssuer, createHolder, presentRecords, unlockVault } from './studio/vault.mjs';
-import { checkAll, clientCode, explain, groupWork, makeShare, plainCode, readRequest, readShare, requestText, reviewShare } from './share.mjs';
+import { checkAll, clientCode, explain, groupWork, moneyIn, makeShare, plainCode, readRequest, readShare, requestText, reviewShare } from './share.mjs';
 
 const accepted = () => ({kind:'workproof.acceptance.v1',chain:'test',accepted:true,title:'Secret launch',
   amountZat:'18000000',memo:'WP1:' + randomBytes(16).toString('hex')});
@@ -50,7 +50,7 @@ test('one file is readable without trusting the keys inside it',async () => {
   assert.equal(known.clients[0].jobs,2);
   assert.equal(known.reason,'verified');
   assert.equal(explain(known).headline,'2 jobs confirmed by Fennel Press');
-  assert.match(explain(known).lines.join(' '),/repeat work for one client.*nothing about payment/s);
+  assert.match(explain(known).lines.join(' '),/repeat work for one client.*not evidence that anyone paid/s);
   const again = await reviewShare(share,{request,trusted:trust(client.pins()),state:known.state});
   assert.equal(again.reason,'replay');
 
@@ -150,6 +150,18 @@ test('a list longer than one presentation is checked to the end and stores only 
   assert.equal(findings.at(-1).status,'revoked');
   assert.equal(groupWork(findings)[0].jobs,68);
   assert.deepEqual(state.terminal.map(t => t.slot),[records[69].payload.slot]); // Job 0 was never shown.
+});
+
+test('words about money are noticed in what the client wrote',async () => {
+  const says = title => moneyIn({title,work:'Illustration',period:'2026'});
+  for (const title of ['Juniper drawing, paid in full on 12 December','Invoice settled','Job for $300','Плакат, оплачено','0.3 ZEC poster','Prepaid labels'])
+    assert.ok(says(title),title);
+  for (const title of ['Coffee labels','Repair manual','Spain travel poster','Feedback cards','Zecharia portrait','Playing cards'])
+    assert.equal(says(title),'',title);
+  const {client,holder} = await world();
+  const record = await client.issue({accepted:accepted(),contact:holder.contact(),confirmed:true,paid:false,title:'Poster, paid in full',work:'Print',period:'2026'});
+  const share = makeShare({v:1,type:'presentation',network:'testnet',records:[record],request:null,responses:[]},await client.snapshot(),client.pins());
+  assert.match(explain(await reviewShare(share,{listed:client.pins()})).lines.join(' '),/mentions payment in their own words.*not evidence/);
 });
 
 test('damaged input gets a useful answer',() => {

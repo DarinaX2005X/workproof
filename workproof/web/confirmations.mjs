@@ -1,8 +1,8 @@
 // Confirmed work inside the marketplace. Keys are created and used here, in the
 // browser. The server only ever receives vaults that are already encrypted.
-import {WORK_STATEMENT, present} from '/proof/core.mjs';
+import {WORK_STATEMENT, hiddenIn, present} from '/proof/core.mjs';
 import {createHolder, createIssuer, presentRecords, unlockVault} from '/proof/studio/vault.mjs';
-import {checkAll, clientCode, explain, groupWork, makeShare, proven, readRequest, reviewShare, stands} from '/proof/share.mjs';
+import {checkAll, clientCode, explain, groupWork, makeShare, moneyIn, proven, readRequest, reviewShare, stands} from '/proof/share.mjs';
 
 const e = value => UI.esc(String(value ?? ''));
 const day = ms => new Date(ms).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
@@ -84,7 +84,8 @@ function summary(group) {
 // listed apart, without the name it claims.
 async function groups(findings, clients, controls = () => '') {
   const row = item => `<li class="cw-item" data-status="${e(item.status)}">${words(item.record)}
-    <p class="cw-verdict">${UI.icon(stands(item) ? 'check' : 'alert')} ${e(verdict(item))}</p>${controls(item)}</li>`;
+    <p class="cw-verdict">${UI.icon(stands(item) ? 'check' : 'alert')} ${e(verdict(item))}</p>
+    ${moneyIn(item.record) ? hint('The payment is mentioned in the client’s own words. Workproof has not checked any payment.') : ''}${controls(item)}</li>`;
   const parts = await Promise.all(groupWork(findings).map(async group => {
     const client = clients.find(c => c.pin.issuer === group.issuer);
     return `<section class="cw-client" data-jobs="${group.jobs}">
@@ -101,7 +102,7 @@ async function groups(findings, clients, controls = () => '') {
     ${hint('These claim to come from a client, but the signature does not check out.')}<ul class="cw-list">${rest.map(row).join('')}</ul></section>`);
   return parts.join('');
 }
-const scope = hint('Your browser just checked the client signatures on this page. A confirmation covers the work only. It says nothing about payment.');
+const scope = hint('Your browser just checked the client signatures on this page. A confirmation is about the work. It is not evidence that anyone paid.');
 
 async function shownList(bundle, empty) {
   try {
@@ -201,15 +202,21 @@ async function clientRoom({job,room}, partner) {
         <p>People who check it with Workproof from now on will see that you withdrew it. Someone who only has an older file may not learn about it until ${day(c.client.status.payload.nextUpdate)}. You cannot undo this, but you can sign a corrected confirmation.</p>
         ${passphrase(false)}<p role="alert"></p>${submit('Withdraw confirmation','secondary')}</form></details>`);
 }
+// A name from before the naming rule may hold a character that cannot be signed.
+const signingName = job => hiddenIn(job.client) ? UI.me.profile.alias : job.client;
 function review(job, room, draft, partner, again) {
-  const label = room.confirmation.client?.pin.label ?? job.client;
+  const label = room.confirmation.client?.pin.label ?? signingName(job);
+  const money = moneyIn(draft), sameTitle = [draft.title,draft.work].some(t => t.toLowerCase().includes(job.title.trim().toLowerCase()));
   return panel('Read this before you sign',`${again}
     ${statement({...draft,statement:WORK_STATEMENT,label,issuedAt:Date.now()})}
     <p>Besides these words, it holds dates and codes that let others check the signature. All your confirmations carry the name ${e(label)} and can be recognised as coming from the same client.</p>
-    <p>These stay out</p><ul>
-      <li>the fee of ${e(room.amount)} ZEC and anything about payment</li>
-      <li>the job title “${e(job.title)}” and the brief</li><li>messages, deliveries and feedback</li></ul>
+    ${sameTitle ? `<p role="note"><b>Your words contain the private job title “${e(job.title)}”.</b> Change them if it should stay private.</p>` : ''}
+    <p>Nothing else from this room is included. That covers</p><ul>
+      <li>the agreed fee of ${e(room.amount)} ZEC and the payment reference</li>
+      ${sameTitle ? '' : `<li>the job title “${e(job.title)}”</li>`}<li>the brief, messages, deliveries and feedback</li></ul>
     <form class="jb-form" data-cw-form="sign">
+      ${money ? `<p role="note"><b>Your words mention money (“${e(money)}”).</b> A confirmation is about the work and is not proof of payment. Change the words if they say that something was paid.</p>
+        <label class="id-option"><input type="checkbox" data-cw-money><span>They describe the work itself, such as designing a payment page</span></label>` : ''}
       ${passphrase(!room.confirmation.client)}
       <p role="alert"></p>${submit('Sign and send to ' + e(partner))}${button('edit','Change the words')}</form>`);
 }
@@ -368,12 +375,16 @@ const forms = {
   compose(form, job) {
     const draft = Object.fromEntries(Array.from(new FormData(form),([k,v]) => [k,v.trim().replace(/\s+/g,' ')]));
     if (Object.values(draft).some(v => !v)) throw Error('Fill in all three lines.');
+    const joined = hiddenIn(Object.values(draft).join(' '));
+    if (joined) throw Error(`Leave ${joined} out. Signed words cannot hold invisible characters, and some combined emoji contain one.`);
     drafts.set(job,{...draft,review:true});
   },
   async sign(form, id) {
+    const money = form.querySelector('[data-cw-money]');
+    if (money && !money.checked) throw Error('Change the words, or tick the box if they describe the work itself.');
     const pass = readPass(form), {title,work,period} = drafts.get(id);
     const {job,room:r} = await UI.api(url(id));
-    const c = r.confirmation, open = await openSigning(pass,c.issuer,job.client);
+    const c = r.confirmation, open = await openSigning(pass,c.issuer,signingName(job));
     const [whole,fraction = ''] = r.amount.split('.');
     // The private terms only identify the job inside the encrypted vault, so one
     // job cannot be confirmed twice. None of them enter the signed words.

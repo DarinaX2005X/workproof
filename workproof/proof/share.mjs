@@ -114,6 +114,11 @@ function remember(state, before, records) {
   return {...state,terminal:state.terminal.filter(t => wanted.has(key(t)))};
 }
 
+// Finds words about money in what a client wrote. It cannot know every phrase or
+// language, so no sentence in the product promises that such words are absent.
+const money = /(?<!\p{L})(?:(?:pre|re|un|over)?pa(?:y|ys|ying|yment|yments|id)|invoic\w*|settled|refund\w*|salar(?:y|ies)|wages?|fees?|prices?|costs?|deposits?|escrow|zec|taz|zcash|usd|eur|gbp|btc|оплат\p{L}*|оплач\p{L}*|заплат\p{L}*|pagad[oa]s?|payée?s?|bezahlt)(?!\p{L})|[$€£¥₿]/iu;
+export const moneyIn = record => [record.title,record.work,record.period].map(t => money.exec(t)?.[0]).find(Boolean) ?? '';
+
 const samePin = (a,b) => ['issuer','label','keyVersion','publicKey','statusKey'].every(key => a[key] === b[key]);
 
 // trusted: keys this reader confirmed with the client. listed: keys fetched from
@@ -223,9 +228,9 @@ export function explain({clients,findings,control,reason}) {
   }[reason]);
   if (good.length) {
     lines.push(`Last word from the client: ${dated(good)}. Nothing counted here was withdrawn by then.`);
-    lines.push(good.some(f => f.record.statement !== WORK_STATEMENT) ?
-      'A client also says they paid. That is their word. This file cannot show a payment.' :
-      'The client confirms the work only. This file says nothing about payment.');
+    lines.push(good.some(f => f.record.statement !== WORK_STATEMENT || moneyIn(f.record)) ?
+      'A client mentions payment in their own words. This file is not evidence that anyone paid.' :
+      'The client confirms the work. This file is not evidence that anyone paid.');
   }
   return {tone,headline,lines,control};
 }

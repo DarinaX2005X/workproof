@@ -237,8 +237,11 @@ test('a confirmation cannot claim a payment, precede acceptance or borrow a name
 test('one account keeps one public name once it has posted, applied or signed',async t => {
   const w = await start(t);
   const client = await w.account('client','Draft Name'), artist = await w.account('artist','Mika');
+  await assert.rejects(client.rename('Ana 👩‍🌾 Farm'),/Leave “👩‍🌾” out of the name/);
+  await assert.rejects(client.rename('Alpine\u200b Press'),/Leave the invisible character out/);
+  await client.rename('Ana 🌾 Farm'); // A simple sign can be signed.
   await client.rename('Alpine Press'); // Free until the first job.
-  for (const taken of ['ALPINE PRESS','alpine  press','Alpine\u00a0Press','Ａlpine Press','Alpine\u200b Press']) {
+  for (const taken of ['ALPINE PRESS','alpine  press','Alpine\u00a0Press','Ａlpine Press']) {
     await assert.rejects(artist.rename(taken),/Alias already in use/);
   }
   const path = await w.room(client,artist,'One');

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { readFile } from 'node:fs/promises';
 import { withoutMetadata } from './images.mjs';
+import { hiddenIn } from '../proof/core.mjs';
 
 const avatars = new Set(['ari', 'roan', 'linn', 'mika', 'tai', 'noa']);
 const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/webm']);
@@ -77,7 +78,7 @@ export function getProfile(db, uid, scope = 'public') {
   const {nameFixed,...profile} = row;
   return {
     ...profile,
-    ...(scope === 'owner' ? {nameFixed:Boolean(nameFixed)} : {}),
+    ...(scope === 'owner' ? {nameFixed:Boolean(nameFixed) && !hiddenIn(row.alias)} : {}),
     skills: JSON.parse(row.skills),
     visible: Boolean(row.visible),
     showName: Boolean(row.showName),
@@ -147,6 +148,9 @@ function validateAvatar(ctx, avatar) {
 
 function validateProfile(ctx, body) {
   const alias = trimmed(ctx, body.alias, 'alias', 32, 1);
+  // A confirmation is signed with this name, so it has to meet the same rule.
+  const joined = hiddenIn(alias);
+  if (joined) ctx.fail(400, `Leave ${joined} out of the name. Confirmations cannot be signed with invisible characters, and some combined emoji contain one.`);
   const role = trimmed(ctx, body.role, 'role', 80);
   const bio = trimmed(ctx, body.bio, 'bio', 800);
   if (!Array.isArray(body.skills) || body.skills.length < 1 || body.skills.length > 12) ctx.fail(400, 'Enter 1–12 skills');
@@ -309,7 +313,8 @@ export async function handle(ctx) {
     const profile = validateProfile(ctx,await ctx.read(300000));
     transaction(db,() => {
       const old = getProfile(db,uid,'owner');
-      if (old?.nameFixed && old.alias !== profile.alias) ctx.fail(409,'Your name is fixed because you already posted or applied with it. Use a separate account for another name.');
+      // Names from before the rule above could never sign. They may change once.
+      if (old?.nameFixed && old.alias !== profile.alias && !hiddenIn(old.alias)) ctx.fail(409,'Your name is fixed because you already posted or applied with it. Use a separate account for another name.');
       const key = nameKey(profile.alias);
       if (!key) ctx.fail(400,'Invalid alias');
       if (db.prepare('SELECT alias FROM profiles WHERE uid<>?').all(uid).some(row => nameKey(row.alias) === key)) ctx.fail(409,'Alias already in use');
