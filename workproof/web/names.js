@@ -64,8 +64,8 @@
       try {
         if (chosen.size > 8192) throw 0;
         const data = JSON.parse(await chosen.text());
-        if (data?.kind !== "workproof.binding.v1" || data.chain !== "test" || !/^[a-z0-9]{1,62}$/.test(data.name) || typeof data.address !== "string") throw 0;
-        statement = {name:data.name,address:data.address};
+        if (data?.kind !== "workproof.binding.v1" || data.chain !== "test" || !/^[a-z0-9]{1,62}$/.test(data.name) || typeof data.priorAddress !== "string") throw 0;
+        statement = {name:data.name,address:data.priorAddress};
         pick(data.name);
       } catch { turn++; found.replaceChildren(); status.textContent = "This is not a name file from Zingo. Save one there under History, Workproof · Save my payment name for a client."; }
     };
