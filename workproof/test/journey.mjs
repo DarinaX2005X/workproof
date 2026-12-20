@@ -131,6 +131,18 @@ try {
   }
 
   const first = await acceptedJob('Secret launch one',true);
+  await step('freelancer uploads a photo of their own and it stays after a reload',artist,async () => {
+    await artist.goto(origin + '/profile');
+    await artist.click('[data-gallery=editProfile]');
+    const photo = await artist.screenshot({clip:{x:0,y:0,width:900,height:600}});
+    await artist.click('.id-studio .id-change');
+    await artist.setInputFiles('.id-studio [type=file]',{name:'photo.png',mimeType:'image/png',buffer:photo});
+    await artist.locator('.id-studio [role=status]',{hasText:'Photo ready'}).waitFor();
+    await artist.click('.id-studio [type=submit]');
+    await artist.locator('.id-studio').waitFor({state:'detached'});
+    await artist.reload();
+    await artist.locator('.person .stand.is-photo').waitFor();
+  });
   await step('client reads the exact words and signs in the room',client,() => confirm('Seed packet drawings'));
   await step('freelancer accepts and shows it',artist,async () => {
     await artist.goto(first);

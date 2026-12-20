@@ -142,7 +142,10 @@ function validateAvatar(ctx, avatar) {
   if (typeof avatar !== 'string' || avatar.length > 260000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(avatar)) ctx.fail(400, 'Invalid avatar');
   const encoded = avatar.slice('data:image/jpeg;base64,'.length);
   const image = Buffer.from(encoded, 'base64');
-  if (image.toString('base64') !== encoded || !signature('image/jpeg', image) || jpegDimensions(image).some(d => d !== 320)) ctx.fail(400, 'Avatar must be a 320 × 320 JPEG');
+  if (image.toString('base64') !== encoded || !signature('image/jpeg', image)) ctx.fail(400, 'Avatar must be a JPEG');
+  // The page sends 512 pixels. Pictures saved earlier are 320.
+  const [width, height] = jpegDimensions(image);
+  if (width !== height || ![320, 512].includes(width)) ctx.fail(400, 'Avatar must be a 512 × 512 JPEG');
   return avatar;
 }
 
