@@ -9,12 +9,7 @@
   try {
     await navigator.serviceWorker.register('/sw.js', {scope: '/'})
     await navigator.serviceWorker.ready
-    if (!navigator.serviceWorker.controller) {
-      await new Promise(resolve => {
-        navigator.serviceWorker.addEventListener('controllerchange', resolve, {once: true})
-        setTimeout(resolve, 8000)
-      })
-    }
+    for (let i = 0; i < 160 && !navigator.serviceWorker.controller; i++) await new Promise(resolve => setTimeout(resolve, 50))
     if (!navigator.serviceWorker.controller) { location.reload(); return }
   } catch {
     say('The demo server could not start in this browser. Reload the page, or try another browser.')

@@ -70,7 +70,10 @@ for (const f of proof) {
 }
 let html = await readFile(join(pub, 'index.html'), 'utf8')
 html = html.replace(/<script[^>]*src="\/[^"]+"[^>]*><\/script>\n?/g, '')
-  .replace('</head>', '<link rel="stylesheet" href="/hosted.css">\n<script src="/boot.js"></script>\n</head>')
+  .replace('</head>', ['look', 'landing', 'names', 'identity', 'projecteditor', 'gallery', 'people', 'jobs', 'app', 'hosted']
+    .map(n => `<link rel="preload" as="script" href="/${n}.js">\n`).join('') +
+    ['/confirmations.mjs', '/proof/core.mjs', '/proof/share.mjs', '/proof/studio/vault.mjs'].map(n => `<link rel="modulepreload" href="${n}">\n`).join('') +
+    '<link rel="stylesheet" href="/hosted.css">\n<script src="/boot.js"></script>\n</head>')
 await writeFile(join(pub, 'index.html'), html)
 
 // 4. Hosting: the product's own policy, plus what the worker and SQLite need.
@@ -78,8 +81,7 @@ const csp = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; form
 const page = '/index.html'
 const rewrites = ['/profile', '/post', '/jobs', '/jobs/:id', '/people', '/people/:id', '/portfolio', '/portfolio/:id'].map(source => ({source, destination: page}))
 await writeFile(join(dest, 'vercel.json'), JSON.stringify({
-  framework: null, installCommand: '', buildCommand: '', outputDirectory: 'public', cleanUrls: false, trailingSlash: false,
-  redirects: ['check', 'reader', 'studio'].map(n => ({source: '/proof/' + n, destination: '/proof/' + n + '/', permanent: true})),
+  framework: null, installCommand: '', buildCommand: '', outputDirectory: 'public', cleanUrls: false,
   rewrites,
   headers: [
     {source: '/(.*)', headers: [
