@@ -3,14 +3,20 @@ import {clientCode, explain, plainCode, readShare, requestText, reviewShare} fro
 
 const $ = id => document.getElementById(id);
 // Shared with the separate-file reader, so both know the same withdrawals and used requests.
-const history = 'workproof.reader.testnet.v1', known = 'workproof.reader.clients.v1', outstanding = 'workproof.reader.request.v1';
+const history = 'workproof.reader.testnet.v1', known = 'workproof.reader.clients.v1', outstanding = 'workproof.reader.request.v1',
+  answers = 'workproof.reader.listed.v1';
 const load = (store,key,fallback) => {
   try { return JSON.parse(store.getItem(key)) ?? fallback; } catch { return fallback; }
 };
 const date = ms => new Date(ms).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
 const time = ms => new Date(ms).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
 
-let share, request = load(sessionStorage,outstanding,null), fetched = new Map(), note = '';
+const refOf = pin => pin.issuer + ':' + pin.keyVersion;
+
+// What the marketplace said earlier stays in force in this browser. Otherwise an
+// old file would look fine again the next time someone opens it.
+let share, request = load(sessionStorage,outstanding,null), note = '', asked = new Set();
+const fetched = new Map(load(localStorage,answers,[]).map(c => [refOf(c.pin),c]));
 // Keeps "answered your request" on screen when the same file is checked again
 // after a lookup. The request itself is already used up.
 let answered = false;
@@ -31,7 +37,8 @@ async function check() {
     const result = await reviewShare(share,{state,request,trusted:load(localStorage,known,[]),
       listed:lists.map(c => c.pin),statuses:lists.map(c => c.status)});
     // Saved before anything is shown, so a request can never count twice.
-    localStorage.setItem(history,JSON.stringify(result.state));
+    try { localStorage.setItem(history,JSON.stringify(result.state)); }
+    catch { throw Error('This browser has no room left to remember checks. Clear the data of this site and try again.'); }
     return result;
   });
   if (review.control) { answered = true; setRequest(null); }
@@ -75,7 +82,7 @@ function show(review) {
     review.unverified.forEach(finding => item(list,finding));
   }
   const ids = [...new Set(review.findings.map(f => f.record.issuer))];
-  if (ids.some(id => !fetched.has(id))) {
+  if (ids.some(id => !asked.has(id))) {
     const part = add(box,'article');
     add(part,'h3','Get the newest answer');
     add(part,'p','Ask this Workproof marketplace whether it knows the client and whether they took anything back. It learns that someone is checking this client, not which freelancer or job.');
@@ -87,11 +94,11 @@ function show(review) {
 function trust(part, client) {
   const details = add(part,'details');
   if (client.trust === 'confirmed') {
-    const pin = load(localStorage,known,[]).find(p => p.issuer === client.issuer);
+    const pin = load(localStorage,known,[]).find(p => refOf(p) === refOf(client));
     add(details,'summary','You checked this client');
     add(details,'p',pin.source);
     action(add(details,'button','Forget this client',{type:'button'}),async () => {
-      localStorage.setItem(known,JSON.stringify(load(localStorage,known,[]).filter(p => p.issuer !== client.issuer)));
+      localStorage.setItem(known,JSON.stringify(load(localStorage,known,[]).filter(p => refOf(p) !== refOf(client))));
       note = '';
       await check();
     });
@@ -110,12 +117,12 @@ function trust(part, client) {
     event.preventDefault();
     button.disabled = true;
     try {
-      const pin = fetched.get(client.issuer)?.pin ?? client.claimed;
+      const pin = fetched.get(refOf(client))?.pin ?? client.claimed;
       if (!pin || plainCode(input.value) !== plainCode(await clientCode(pin))) {
         result.textContent = 'This code does not match. Check for typos. If it is typed correctly, someone else signed this file.';
         return;
       }
-      const list = load(localStorage,known,[]).filter(p => p.issuer !== pin.issuer);
+      const list = load(localStorage,known,[]).filter(p => refOf(p) !== refOf(pin));
       localStorage.setItem(known,JSON.stringify([...list,{...pin,source:`You compared their code on ${date(Date.now())}.`}].slice(-128)));
       note = `The code matches. This browser will recognise ${client.label} from now on.`;
       await check();
@@ -126,15 +133,24 @@ function trust(part, client) {
 
 // Goes to the marketplace that served this page, never to an address in the file.
 async function lookUp(ids) {
-  let missing = 0;
+  let missing = 0, changed = false;
   for (const id of ids) {
     const response = await fetch('/api/clients/' + encodeURIComponent(id),{credentials:'omit',cache:'no-store'})
       .catch(() => { throw Error('Workproof could not be reached. The answer above is based on the file alone.'); });
-    if (response.ok) fetched.set(id,(await response.json()).client);
-    else if (response.status === 404) missing++;
+    if (response.ok) {
+      const {client,former = []} = await response.json();
+      for (const item of [client,...former]) {
+        const before = fetched.get(refOf(item.pin))?.pin;
+        if (before && (before.publicKey !== item.pin.publicKey || before.statusKey !== item.pin.statusKey)) changed = true;
+        else fetched.set(refOf(item.pin),item);
+      }
+    } else if (response.status === 404) missing++;
     else throw Error('Workproof could not answer. Try again in a moment.');
+    asked.add(id);
   }
-  note = missing ? 'Workproof does not know ' + (missing === ids.length && missing === 1 ? 'this client' : 'every client in this file') + '. Compare the client code before you rely on it.' :
+  const small = [...fetched.values()].filter(c => JSON.stringify(c).length < 40000);
+  try { localStorage.setItem(answers,JSON.stringify(small.slice(-40))); } catch { /* Withdrawals are stored separately. */ }
+  note = changed ? 'Workproof now names a different key for this client than it did before. This page keeps using the first one. Ask the client for their code.' : missing ? 'Workproof does not know ' + (missing === ids.length && missing === 1 ? 'this client' : 'every client in this file') + '. Compare the client code before you rely on it.' :
     `Asked Workproof on ${date(Date.now())} at ${time(Date.now())}.`;
   await check();
 }
@@ -177,7 +193,7 @@ async function openFile(read) {
   $('answer').hidden = true;
   note = '';
   answered = false;
-  fetched = new Map();
+  asked = new Set();
   try {
     share = readShare(await read());
     await check();

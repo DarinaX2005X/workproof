@@ -198,7 +198,7 @@ try {
   await step('the marketplace confirms the key on request',visitor,async () => {
     await visitor.click('text=Ask Workproof');
     await visitor.waitForSelector('text=2 jobs confirmed by Alpine Press');
-    assert.match(await answer(),/does not check who runs that account.*/s);
+    assert.match(await answer(),/^2 jobs confirmed by Alpine Press\s+.*Nobody checked who is behind Alpine Press/s);
   });
   await step('a wrong client code is refused and the right one is remembered',visitor,async () => {
     await client.click('summary:has-text("Your client code")');
@@ -245,6 +245,10 @@ try {
     await visitor.click('text=Ask Workproof');
     await visitor.waitForSelector('text=1 job confirmed by Alpine Press');
     assert.match(await answer(),/taken back by the client/);
+    // It stays known in this browser, also after closing the page.
+    await visitor.reload();
+    await open(file);
+    assert.match(await answer(),/1 job confirmed by Alpine Press.*taken back by the client/s);
   });
   await step('both encrypted backups can be saved',artist,async () => {
     await client.goto(origin + '/profile');

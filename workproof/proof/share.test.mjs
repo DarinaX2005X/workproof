@@ -73,6 +73,13 @@ test('an impostor with the same name and ID is caught by the known key',async ()
   const [a,b] = await Promise.all([real,fake].map(x => clientCode(x.client.pins()[0])));
   assert.match(a,/^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
   assert.notEqual(a,b);
+  // Another client with a familiar name is announced, not just left unchecked.
+  const other = await world('FENNEL  Press','someone-else');
+  const namesake = makeShare({v:1,type:'presentation',network:'testnet',records:other.records,request:null,responses:[]},
+    await other.client.snapshot(),other.client.pins());
+  assert.match(explain(await reviewShare(namesake,{trusted:trust(real.client.pins())})).lines[0],/already checked a client called.*different one/);
+  const listed = explain(await reviewShare(namesake,{listed:other.client.pins()}));
+  assert.match(listed.lines[0],/^Nobody checked who is behind/);
   assert.equal(plainCode(a.toLowerCase().replaceAll('-',' ')),a.replaceAll('-',''));
 });
 

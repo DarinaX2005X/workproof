@@ -73,15 +73,16 @@ export const proven = finding => authentic.has(finding.status);
 // Only these count as confirmed jobs or repeat work.
 export const stands = finding => finding.status === 'active';
 
-// Groups proven records by client and by the freelancer key that client used.
+// Groups proven records by client key and by the freelancer key that client used.
+// A client who started a new key gets a separate group, never a silent merge.
 // Two confirmed jobs in one group are repeat work. Milestones of one job count
 // once. Unproven records never name, create or join a group.
 export function groupWork(findings) {
   const groups = new Map();
   for (const finding of findings.filter(proven)) {
-    const {issuer,label,holder,engagement} = finding.record;
-    const key = [issuer,label,holder].join('\n');
-    if (!groups.has(key)) groups.set(key,{issuer,label,holder,items:[],jobs:new Set()});
+    const {issuer,keyVersion,label,holder,engagement} = finding.record;
+    const key = [issuer,keyVersion,label,holder].join('\n');
+    if (!groups.has(key)) groups.set(key,{issuer,keyVersion,label,holder,items:[],jobs:new Set()});
     const group = groups.get(key);
     group.items.push(finding);
     if (stands(finding)) group.jobs.add(engagement);
@@ -119,6 +120,7 @@ function remember(state, before, records) {
 const money = /(?<!\p{L})(?:(?:pre|re|un|over)?pa(?:y|ys|ying|yment|yments|id)|invoic\w*|settled|refund\w*|salar(?:y|ies)|wages?|fees?|prices?|costs?|deposits?|escrow|zec|taz|zcash|usd|eur|gbp|btc|оплат\p{L}*|оплач\p{L}*|заплат\p{L}*|pagad[oa]s?|payée?s?|bezahlt)(?!\p{L})|[$€£¥₿]/iu;
 export const moneyIn = record => [record.title,record.work,record.period].map(t => money.exec(t)?.[0]).find(Boolean) ?? '';
 
+const keyOf = x => x.issuer + ':' + x.keyVersion;
 const samePin = (a,b) => ['issuer','label','keyVersion','publicKey','statusKey'].every(key => a[key] === b[key]);
 
 // trusted: keys this reader confirmed with the client. listed: keys fetched from
@@ -130,8 +132,8 @@ export async function reviewShare(share, {trusted = [], listed = [], statuses = 
   const pins = [];
   for (const [source,list] of [['confirmed',trusted],['listed',listed]]) {
     for (const pin of list) {
-      if (!named.has(pin.issuer) || basis.has(pin.issuer)) continue;
-      basis.set(pin.issuer,source);
+      if (!named.has(pin.issuer) || basis.has(keyOf(pin))) continue;
+      basis.set(keyOf(pin),source);
       pins.push(pin);
     }
   }
@@ -141,20 +143,24 @@ export async function reviewShare(share, {trusted = [], listed = [], statuses = 
   const own = await verifyPresentation({...share.presentation,request:null,responses:[]},
     {pins:share.issuers,statuses:share.statuses,now});
   const findings = result.findings.map((finding,i) => {
-    const {issuer,keyVersion} = finding.record;
-    const trust = basis.get(issuer) || 'unchecked';
+    const trust = basis.get(keyOf(finding.record)) || 'unchecked';
+    // This client is known, but not with this key.
+    if (trust === 'unchecked' && pins.some(p => p.issuer === finding.record.issuer)) return {...finding,status:'other-key',trust};
     if (trust === 'unchecked') {
       const {status,asOf} = own.findings[i];
       return {...finding,status:status === 'unknown-issuer' ? 'no-key' : status,asOf,valid:false,trust};
     }
     if (proven(finding)) return {...finding,trust};
-    const pin = pins.find(p => p.issuer === issuer);
-    const claimed = share.issuers.find(p => p.issuer === issuer && p.keyVersion === keyVersion);
-    const foreign = finding.status === 'unknown-issuer' || (claimed && !samePin(claimed,pin));
+    const same = p => keyOf(p) === keyOf(finding.record);
+    const pin = pins.find(same), claimed = share.issuers.find(same);
+    const foreign = claimed && !samePin(claimed,pin);
     return {...finding,status:foreign ? 'other-key' : finding.status,trust};
   });
+  const plain = name => name.normalize('NFKC').toLowerCase().replace(/\s+/g,' ');
   const clients = groupWork(findings).map(group => ({...group,trust:group.items[0].trust,
-    claimed:share.issuers.find(p => p.issuer === group.issuer && p.keyVersion === group.items[0].record.keyVersion) || null}));
+    claimed:share.issuers.find(p => keyOf(p) === keyOf(group)) || null,
+    // Same name as someone this reader checked, but a different client.
+    namesake:trusted.some(p => p.issuer !== group.issuer && plain(p.label) === plain(group.label))}));
   const unverified = findings.filter(f => !proven(f));
   return {clients,unverified,findings,control:result.control,reason:result.reason,
     state:remember(result.state,state,share.presentation.records)};
@@ -180,8 +186,11 @@ export function explain({clients,findings,control,reason}) {
       `Someone using the name ${client.label} signed ${jobs}${again}. You have not checked who that is.` :
       `${client.label} confirmed ${jobs}${again}.`);
   }
-  if (names.length > separate) {
-    lines.push('One client used different codes for the freelancer here, so these jobs may belong to different people.');
+  const twice = pick => names.some((a,i) => names.some((b,j) => j > i && a.issuer === b.issuer && pick(a) !== pick(b)));
+  if (twice(c => c.keyVersion)) lines.push('One client signed with two keys. Only the client can tell you that both are theirs.');
+  if (twice(c => c.holder)) lines.push('One client used different codes for the freelancer here, so these jobs may belong to different people.');
+  for (const client of clients.filter(c => c.namesake)) {
+    lines.unshift(`You already checked a client called ${client.label}. This is a different one with the same name.`);
   }
   if (gone.length) lines.push(gone.length === findings.length && gone.length === 1 ? 'The client took this confirmation back. Do not count it.' :
     count(gone.length,'confirmation was','confirmations were') + ' taken back by the client. Do not count ' + (gone.length === 1 ? 'it.' : 'them.'));
@@ -217,6 +226,14 @@ export function explain({clients,findings,control,reason}) {
   } else {
     const jobs = clients.reduce((sum,c) => sum + c.jobs,0);
     headline = `${count(jobs,'job')} confirmed by ${separate === 1 ? names[0].label : count(separate,'client')}`;
+  }
+  if (reason === 'invalid-response' && tone === 'good') {
+    tone = 'unsure';
+    headline = 'The answer to your request does not fit this file';
+  }
+  const listed = [...new Set(names.filter(c => c.trust === 'listed').map(c => c.label))];
+  if (listed.length && tone !== 'bad') {
+    lines.unshift(`Nobody checked who is behind ${listed.join(' or ')}. Workproof only says that a client account with this name signs with this key.`);
   }
   lines.push({
     verified:'The freelancer answered your request, so this file was made for you by the person who holds these confirmations.',
