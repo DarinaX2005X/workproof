@@ -29,6 +29,27 @@ export function init(db) {
       role TEXT NOT NULL CHECK(role IN ('client','freelancer')), text TEXT NOT NULL
     ) STRICT;
     CREATE INDEX IF NOT EXISTS market_thread ON market_messages(job,seq);
+    CREATE TABLE IF NOT EXISTS market_offers (
+      job TEXT NOT NULL REFERENCES market_rooms(job), version INTEGER NOT NULL,
+      zats INTEGER NOT NULL, due TEXT NOT NULL, scope TEXT NOT NULL, milestones TEXT NOT NULL,
+      PRIMARY KEY(job,version)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS market_deliveries (
+      job TEXT NOT NULL REFERENCES market_rooms(job), number INTEGER NOT NULL,
+      delivery TEXT NOT NULL, submittedAt TEXT, PRIMARY KEY(job,number)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS market_reviews (
+      job TEXT NOT NULL, number INTEGER NOT NULL, feedback TEXT NOT NULL,
+      decision TEXT NOT NULL CHECK(decision IN ('revision','accepted')),
+      PRIMARY KEY(job,number), FOREIGN KEY(job,number) REFERENCES market_deliveries(job,number)
+    ) STRICT;
+    -- Older rooms only have one structured delivery. Never infer versions from chat text.
+    INSERT OR IGNORE INTO market_offers
+      SELECT job,1,zats,due,scope,milestones FROM market_rooms;
+    INSERT OR IGNORE INTO market_deliveries
+      SELECT job,1,delivery,NULL FROM market_rooms WHERE delivery<>'';
+    INSERT OR IGNORE INTO market_reviews
+      SELECT job,1,feedback,stage FROM market_rooms WHERE stage IN ('revision','accepted');
   `);
 }
 
@@ -97,6 +118,11 @@ function readJob({db,uid}, job) {
     amount:amount(r.zats), due:r.due, scope:r.scope, milestones:JSON.parse(r.milestones),
     clientAgreed:!!r.clientAgreed, freelancerAgreed:!!r.freelancerAgreed,
     delivery:r.delivery, feedback:r.feedback, paymentName:r.paymentName, locator:r.locator,
+    termsVersion:db.prepare('SELECT MAX(version) AS version FROM market_offers WHERE job=?').get(job.id).version,
+    versions:db.prepare(`SELECT d.number,d.delivery,d.submittedAt,
+      COALESCE(v.feedback,'') AS feedback, COALESCE(v.decision,'submitted') AS decision
+      FROM market_deliveries d LEFT JOIN market_reviews v USING(job,number)
+      WHERE d.job=? ORDER BY d.number`).all(job.id),
     messages:db.prepare('SELECT role,text FROM market_messages WHERE job=? ORDER BY seq').all(job.id)
   } : null;
   return {job,applications,room};
@@ -142,6 +168,8 @@ function hire({db,uid,fail}, job, body) {
     job.id,a.applicant,job.brief,a.zats,job.due,JSON.stringify(['Final delivery']),
     profile.zns || '',randomBytes(16).toString('hex')
   );
+  db.prepare('INSERT INTO market_offers SELECT job,1,zats,due,scope,milestones FROM market_rooms WHERE job=?')
+    .run(job.id);
 }
 
 function changeRoom({db,uid,fail}, job, body) {
@@ -151,6 +179,7 @@ function changeRoom({db,uid,fail}, job, body) {
     fail(409, 'The room has changed. Refresh and review the latest terms.');
   }
   const role = uid === job.owner ? 'client' : 'freelancer';
+  const last = db.prepare('SELECT COALESCE(MAX(number),0) AS n FROM market_deliveries WHERE job=?').get(job.id).n;
   function requireStage(stages, actor) {
     if (actor && role !== actor) fail(403, 'This action belongs to the other participant.');
     if (!stages.includes(r.stage)) fail(409, 'That action is unavailable at this stage.');
@@ -173,6 +202,8 @@ function changeRoom({db,uid,fail}, job, body) {
       r.zats = zats(body.amount,fail);
       r.clientAgreed = Number(role === 'client');
       r.freelancerAgreed = Number(role === 'freelancer');
+      db.prepare(`INSERT INTO market_offers SELECT ?,MAX(version)+1,?,?,?,? FROM market_offers WHERE job=?`)
+        .run(job.id,r.zats,r.due,r.scope,r.milestones,job.id);
       note(`Proposed ${amount(r.zats)} ZEC, due ${r.due}.`);
       break;
     case 'agree':
@@ -187,18 +218,22 @@ function changeRoom({db,uid,fail}, job, body) {
       r.delivery = field(body.text,'your delivery',12000,fail);
       r.feedback = '';
       r.stage = 'submitted';
-      note('Submitted — ' + r.delivery);
+      db.prepare('INSERT INTO market_deliveries VALUES (?,?,?,?)')
+        .run(job.id,last+1,r.delivery,new Date().toISOString());
+      note(`Submitted version ${last+1}.`);
       break;
     case 'revise':
       requireStage(['submitted'],'client');
       r.feedback = field(body.text,'the requested changes',2000,fail);
       r.stage = 'revision';
-      note('Revision requested — ' + r.feedback);
+      db.prepare('INSERT INTO market_reviews VALUES (?,?,?,?)').run(job.id,last,r.feedback,r.stage);
+      note(`Requested changes to version ${last}.`);
       break;
     case 'accept':
       requireStage(['submitted'],'client');
       r.stage = 'accepted';
-      note('Accepted the delivery.');
+      db.prepare('INSERT INTO market_reviews VALUES (?,?,?,?)').run(job.id,last,'',r.stage);
+      note(`Accepted version ${last}.`);
       break;
     default:
       fail(400,'Unknown project action.');

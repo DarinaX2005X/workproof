@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workproof</title>
+<link rel="icon" href="/art/mark.svg">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/identity.css">
+<link rel="stylesheet" href="/gallery.css">
+<link rel="stylesheet" href="/projecteditor.css">
+<link rel="stylesheet" href="/jobs.css">
+<link rel="stylesheet" href="/people.css">
+<link rel="stylesheet" href="/controls.css">
+<link rel="stylesheet" href="/discovery.css">
+<link rel="stylesheet" href="/hiring.css">
+<link rel="stylesheet" href="/room.css">
+<script defer src="/identity.js"></script>
+<script defer src="/projecteditor.js"></script>
+<script defer src="/gallery.js"></script>
+<script defer src="/people.js"></script>
+<script defer src="/jobs.js"></script>
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header class="mast"><div class="width">
+<a class="brand" href="/"><img src="/art/mark.svg" alt="">Workproof</a>
+<nav aria-label="Marketplace" hidden>
+<button data-go="/profile">My profile</button>
+<button data-go="/jobs">Find work</button>
+<button data-go="/people">Find talent</button>
+<button data-go="/post">Post a job</button>
+</nav>
+<div class="review-tools"><a href="/proof/reader/">Check work</a><button hidden id="logout">Sign out</button></div>
+</div></header>
+<main class="width" id="work" tabindex="-1"></main>
+<dialog id="sheet" aria-labelledby="dialog-heading"></dialog>
+<div role="status" id="feedback"></div>
+</body>
+</html>

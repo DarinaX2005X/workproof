@@ -1,0 +1,233 @@
+(() => {
+  "use strict";
+  const presets = ["ari","linn","roan","mika","tai","noa"];
+  const picker = () => `<div class="id-portraits">
+    <div class="id-faces" role="group" aria-label="Illustrated avatars">
+      ${presets.map(id=>`<button type="button" data-face="${id}" aria-label="${id[0].toUpperCase()+id.slice(1)}">${UI.avatar(id)}</button>`).join("")}
+    </div>
+    <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <div class="id-upload">
+      <button type="button" class="plain" data-upload>${UI.icon("plus")} Choose photo</button>
+      <button type="button" class="plain" data-restore>Restore original</button>
+    </div>
+    <p>PNG, JPEG or WebP up to 10 MB. A square crop will be saved with your profile without the original metadata.</p>
+    <p role="status"></p>
+  </div>`;
+
+  async function crop(file) {
+    const header = new Uint8Array(await file.slice(0,12).arrayBuffer());
+    const matches = (offset,...bytes) => bytes.every((v,i)=>header[offset+i]===v);
+    if (!(matches(0,255,216,255) || matches(0,137,80,78,71,13,10,26,10) ||
+        (matches(0,82,73,70,70) && matches(8,87,69,66,80)))) throw Error("format");
+    const image = new Image();
+    const src = URL.createObjectURL(file);
+    try {
+      image.src = src;
+      await image.decode();
+      const w = image.naturalWidth, h = image.naturalHeight, side = Math.min(w,h);
+      if (!side) throw Error("size");
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 320;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#f8f4e9";
+      ctx.fillRect(0,0,320,320);
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(image,(w-side)/2,(h-side)/2,side,side,0,0,320,320);
+      const url = canvas.toDataURL("image/jpeg",0.86);
+      if (url.length > 260000 || !url.startsWith("data:image/jpeg;base64,")) throw Error("encode");
+      return url;
+    } finally { URL.revokeObjectURL(src); }
+  }
+  function bindPicker(form, original) {
+    let value = original, version = 0;
+    const find = selector=>form.querySelector(selector);
+    const file = find("[type=file]"), status = find(".id-portraits [role=status]");
+    const submit = find("[type=submit]"), restore = find("[data-restore]");
+    const buttons = form.querySelectorAll("[data-face]");
+    function select(next, message="") {
+      version++;
+      value = next;
+      form.dispatchEvent(new Event("avatar-change"));
+      submit.disabled = false;
+      restore.disabled = next === original;
+      status.textContent = message;
+      find("[data-portrait]").innerHTML = UI.avatar(next);
+      for (const button of buttons) button.setAttribute("aria-pressed", String(button.dataset.face === next));
+    }
+    for (const button of buttons) button.onclick = ()=>select(button.dataset.face);
+    restore.onclick = ()=>select(original);
+    find("[data-upload]").onclick = ()=>file.click();
+    file.onchange = async ()=>{
+      const photo = file.files[0];
+      if (!photo) return;
+      file.value = "";
+      if (photo.size > 10 * 1024 * 1024) { select(value,"Choose a photo up to 10 MB."); return; }
+      const job = ++version;
+      submit.disabled = true;
+      restore.disabled = false;
+      status.textContent = "Preparing photo…";
+      try {
+        const result = await crop(photo);
+        if (job === version) select(result,"Photo ready. Check the crop before saving.");
+      } catch {
+        if (job === version) select(value,"Couldn’t read that photo. Choose a PNG, JPEG or WebP file.");
+      }
+    };
+    select(original);
+    return ()=>value;
+  }
+
+  function bindSave(form, build, message) {
+    const cancel = form.querySelector("[data-cancel]");
+    const submit = form.querySelector("[type=submit]");
+    const error = form.querySelector("[role=alert]");
+    cancel.onclick = () => UI.close();
+    const owner = UI.user.id;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled || owner !== UI.user?.id) return;
+      const body = build();
+      if (!body) return;
+      const label = submit.textContent;
+      error.textContent = "";
+      submit.textContent = "Saving…";
+      form.inert = true;
+      submit.disabled = true;
+      try {
+        await UI.api("/api/me", {method:"PUT",body});
+      } catch (err) {
+        form.inert = false;
+        submit.disabled = false;
+        submit.textContent = label;
+        error.textContent = err.message || "Couldn’t save your profile. Try again.";
+        error.focus();
+        return;
+      }
+      if (owner !== UI.user?.id) return;
+      const dialog = form.closest("dialog");
+      const stillOpen = dialog?.open && form.isConnected;
+      if (stillOpen) UI.close();
+      try {
+        await UI.refreshMe();
+        if (owner !== UI.user?.id) return;
+        if (stillOpen) {
+          if (location.pathname === "/profile") await UI.render();
+          else await UI.go("/profile");
+        }
+        UI.toast(message);
+      } catch {
+        UI.toast("Saved. Reload to see the latest profile.");
+      }
+    };
+  }
+
+  const actions = label => `
+    <p role="alert" tabindex="-1" data-error></p>
+    <footer><button type="button" class="plain" data-cancel>Cancel</button>
+      <button type="submit" class="primary">${label}</button></footer>`;
+
+  function portrait() {
+    const p = UI.me.profile;
+    if (!p) return edit();
+    UI.modal("Change avatar",`<form class="id-portrait-form">
+      <div data-portrait></div>${picker()}
+      ${actions("Save avatar")}
+    </form>`);
+    const form = document.querySelector(".id-portrait-form");
+    const chosen = bindPicker(form,p.avatar);
+    bindSave(form,()=>({...p,avatar:chosen()}),"Avatar updated");
+  }
+
+  function edit() {
+    const p = UI.me.profile;
+    const listed = UI.me.projects.filter(item=>item.visible);
+    const checked = yes=>yes?" checked":"";
+    UI.modal(p?"Edit profile":"Create profile", `
+      <form class="id-studio" autocomplete="off">
+        <div class="id-columns">
+          <div>
+            <div class="id-byline">
+              <button type="button" class="id-change" aria-expanded="false" aria-controls="id-choices" aria-label="Change avatar"><span data-portrait></span>Change</button>
+              <label class="id-field">Pseudonym<input name="alias" required maxlength="32" placeholder="Your alias" spellcheck="false"></label>
+            </div>
+            <div id="id-choices" hidden>${picker()}</div>
+            <label class="id-field">Profession<input name="role" maxlength="80" placeholder="What you do"></label>
+            <label class="id-field">About you<textarea name="bio" rows="3" maxlength="800" placeholder="Describe the work you offer."></textarea></label>
+            <label class="id-field">Skills<input required name="skills" maxlength="622" placeholder="Separate skills with commas" aria-describedby="id-skill-hint"></label>
+            <p id="id-skill-hint">Add up to 12 skills, each up to 50 characters.</p>
+            <label class="id-field">ZNS name (optional)<input name="zns" maxlength="100" placeholder="name.zcash" autocapitalize="none" spellcheck="false"></label>
+            <p>This name is self-reported. Workproof doesn’t verify ownership.</p>
+          </div>
+          <div>
+            <h3>Profile preview</h3>
+            <div class="id-proof" data-preview></div>
+            <label class="id-option"><input type="checkbox" name="visible"${checked(p?.visible)}>
+              <span>List my profile<small>Other members can find you and see your listed projects. When private, you can still share your profile by applying.</small></span>
+            </label>
+            <label class="id-option"><input type="checkbox" name="showName"${checked(p?.showName && p?.zns)}>
+              <span>Show my ZNS name<small>Include this name on your profile and in new applications. It may connect your activity across services.</small></span>
+            </label>
+          </div>
+        </div>
+        ${actions(p?"Save changes":"Create profile")}
+      </form>`);
+    const form = document.querySelector(".id-studio");
+    const f = form.elements;
+    const change = form.querySelector(".id-change");
+    const choices = form.querySelector("#id-choices");
+    change.onclick = () => {
+      choices.hidden = !choices.hidden;
+      change.setAttribute("aria-expanded",String(!choices.hidden));
+    };
+    if (p) {
+      for (const key of ["alias","role","bio","zns"]) f[key].value = p[key] || "";
+      f.skills.value = p.skills.join(", ");
+    }
+    const chosen = bindPicker(form,p?.avatar || "noa");
+    function values(){
+      const zns = f.zns.value.trim().toLowerCase();
+      return {
+        avatar:chosen(), alias:f.alias.value.trim(), role:f.role.value.trim(),
+        bio:f.bio.value.trim(), skills:f.skills.value.split(",").map(x=>x.trim()).filter(Boolean),
+        visible:f.visible.checked, showName:Boolean(zns && f.showName.checked), zns
+      };
+    }
+    function preview(){
+      const d = values();
+      const e = UI.esc;
+      f.showName.disabled = !d.zns;
+      if(!d.zns) f.showName.checked = false;
+      form.querySelector("[data-preview]").innerHTML = `
+        <div class="id-byline">${UI.avatar(d.avatar)}<div><strong>${e(d.alias || "Your alias")}</strong>${e(d.role)}
+          ${d.showName?"<small>"+e(d.zns)+"</small>":""}</div></div>
+        ${d.bio?`<p>${e(d.bio)}</p>`:""}
+        ${d.skills.length?`<div class="id-skills">${d.skills.map(e).join(" · ")}</div>`:""}
+        <p class="id-notice">${d.visible ? "Listed in search" : "Private profile"}</p>
+        ${d.visible && listed.length ? `<h4>Listed projects</h4><ul>${listed.map(item=>`<li>${e(item.title)}</li>`).join("")}</ul>`:""}`;
+    }
+    form.oninput = event=>{
+      event.target.setCustomValidity("");
+      form.querySelector("[role=alert]").textContent = "";
+      preview();
+    };
+    form.addEventListener("avatar-change",preview);
+    preview();
+    bindSave(form,()=>{
+      const d = values();
+      const invalid = (field,message)=>{
+        field.setCustomValidity(message);
+        field.reportValidity();
+      };
+      if(!d.alias) return invalid(f.alias,"Enter a pseudonym.");
+      if(!d.skills.length || d.skills.length>12 || d.skills.some(x=>x.length>50))
+        return invalid(f.skills,"Enter 1 to 12 skills, each up to 50 characters.");
+      if(new Set(d.skills.map(x=>x.toLowerCase())).size!==d.skills.length)
+        return invalid(f.skills,"Enter each skill only once.");
+      if(d.zns && !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.zcash$/.test(d.zns))
+        return invalid(f.zns,"Use a name ending in .zcash with letters, digits or interior hyphens.");
+      return d;
+    },p?"Profile updated":"Profile created");
+  }
+  window.Identity = {edit,portrait};
+})();
+

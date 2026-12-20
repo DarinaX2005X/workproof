@@ -51,7 +51,7 @@ export function identify({req, db}) {
 }
 
 function setCookie(res, token, lifetime) {
-  res.setHeader('Set-Cookie', `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${lifetime}`);
+  res.setHeader('Set-Cookie', `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/api/; Max-Age=${lifetime}`);
 }
 
 function transaction(db, fn) {

@@ -1,0 +1,162 @@
+/* Workproof controls. Keep legacy accent consumers in the same print palette. */
+:root {
+  --plum:#352436;
+  --toast-ink:#923f20;
+  --butter:#ffedcb;
+  --almond:#f1dfbe;
+  --biscuit:#e7ca98;
+  --field:#faf1df;
+  --edge-ink:#94806a;
+  --blue:var(--toast-ink);
+  --keyline:inset 0 0 0 1px #5a35153b;
+  --raised:inset 0 1px #fff5cc70,0 1px 1px #49231424,0 3px 7px -5px #4c25185e;
+}
+body {accent-color:var(--toast-ink)}
+::selection {background:#efc490;color:var(--plum)}
+body :is(button,input,select,textarea)[hidden] {display:none}
+body :is(button,a,summary,input,select,textarea,[tabindex]):focus-visible {
+  outline:2px solid var(--toast-ink);outline-offset:3px;
+}
+body :is(button,a,summary):focus-visible {box-shadow:0 0 0 3px #fff0d4}
+body .wp-folder-tools button:focus-visible {outline-color:var(--plum)}
+body :is(.pick,.more):focus-visible {outline-offset:-3px}
+body :is(.primary,.secondary) {border:0;border-radius:9px;font-weight:630;letter-spacing:-.012em}
+body .primary,.mast nav button[aria-current],.wr-roles button[aria-pressed=true] {
+  background:var(--plum);
+  color:var(--butter);
+  box-shadow:inset 0 1px #ffecdf20,inset 0 -2px #210b2147,0 1px 1px #3a19172b,0 4px 8px -6px #3a19176b;
+}
+body .primary:enabled:hover,.mast nav button[aria-current]:hover,.wr-roles button[aria-pressed=true]:hover {
+  background:#513148;color:#ffefcf;
+}
+body .secondary,.wp-folder-tools .secondary,.g-photo span {
+  color:var(--plum);background:var(--almond);
+  box-shadow:var(--keyline),var(--raised);
+}
+body .secondary:enabled:hover,.wp-folder-tools .secondary:enabled:hover,.g-photo:hover span {
+  background:var(--biscuit);color:var(--plum);
+}
+.g-photo span {background:var(--butter)}
+.g-play svg {color:var(--butter)}
+body :is(.primary,.secondary):active:enabled,.mast nav button:active:enabled {
+  box-shadow:inset 0 2px 4px #32120c40;transform:translateY(1px);
+}
+body button:is(.primary,.secondary):disabled {
+  opacity:1;color:#766558;background:#e7dcca;box-shadow:var(--keyline);
+}
+body .plain:not(.g-delete):enabled:hover,.id-change:hover {color:#722a14;text-decoration:underline;text-underline-offset:4px}
+body .g-tools .plain {color:#694d43}
+body .g-tabs>div button[aria-pressed=true] {box-shadow:0 2px var(--toast-ink)}
+.mast nav button:not([aria-current]):hover,.review-tools button:hover,dialog .dismiss:hover {
+  color:var(--plum);background:#eedec2;
+}
+.mast nav button {color:#493344}
+.ta-switch button[aria-pressed=true] {background:var(--almond);color:var(--plum);box-shadow:var(--raised)}
+.ta-switch button:not([aria-pressed=true]):hover {color:var(--toast-ink)}
+.external-bar a,dialog a {color:var(--toast-ink);text-underline-offset:3px}
+.external-bar a:visited,dialog a:visited {color:var(--plum)}
+/* Draw a small chisel-point pencil on the two edit actions. */
+@media(min-width:561px) {
+  :is(.g-toolbar,.g-tools) .secondary:not(:has(svg))::before {
+    content:"";width:16px;height:16px;flex:none;
+    background:center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M3 13.5 13.5 3a1.8 1.8 0 0 1 2.5 0l1 1a1.8 1.8 0 0 1 0 2.5L6.5 17l-4.4.9zM11.8 4.7l3.5 3.5M3 13.5l3.5 3.5' stroke='%23352436' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");
+  }
+  .g-toolbar .secondary:not(:has(svg)),.g-tools .secondary:not(:has(svg)) {gap:6px}
+}
+/* A writing surface with a small inset edge. Focus stays inside search groups. */
+body :is(form,dialog,main) :is(input:not([type]),input[type=text],input[type=email],input[type=number],input[type=url],input[type=date],input[type=password],textarea,select),
+body .find {
+  background-color:var(--field);color:var(--plum);
+  border:1px solid var(--edge-ink);border-radius:7px;
+  box-shadow:inset 0 1px 3px #6335180c,0 1px #fff3d5;
+  caret-color:var(--toast-ink);
+}
+body :is(form,dialog,main) :is(input,textarea)::placeholder {color:#786353;opacity:1}
+body :is(form,dialog,main) :is(input,textarea,select):not(:disabled):hover,body .find:hover {border-color:#755744}
+body :is(form,dialog,main) :is(input,textarea,select):not([type=radio],[type=checkbox],[type=file],[type=search]):focus,
+body .find:focus-within {
+  outline:none;border-color:var(--toast-ink);background-color:#fff5df;
+  box-shadow:0 0 0 1px var(--toast-ink),0 0 0 4px #a34d2314;
+}
+body .find input[type=search]:focus-visible {outline:0;box-shadow:none}
+body .find>svg {color:#825336}
+body .find input[type=search]::-webkit-search-cancel-button {
+  appearance:none;cursor:pointer;width:15px;height:15px;background:var(--toast-ink);
+  clip-path:polygon(8% 18%,18% 8%,50% 40%,82% 8%,92% 18%,60% 50%,92% 82%,82% 92%,50% 60%,18% 92%,8% 82%,40% 50%);
+}
+body :is(form,dialog,main) select {
+  appearance:none;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 10'%3E%3Cpath d='m2 2 6 6 6-6' fill='none' stroke='%237c3c21' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size:13px 9px;background-repeat:no-repeat;background-position:right 11px center;
+  padding-right:32px;text-overflow:ellipsis;
+}
+body option {color:var(--plum);background:var(--field)}
+body .id-field input:read-only {border-color:transparent;border-bottom-color:#bca88f;background:transparent;box-shadow:none;color:#655352}
+body :is(form,dialog,main) :is(input,textarea,select):disabled {background:#e6dccd;color:#685849;cursor:not-allowed}
+body :is(form,dialog,main) :is(input,textarea):user-invalid {border-color:var(--red)}
+body :is(form,dialog,main) input:is([type=radio],[type=checkbox]) {
+  appearance:none;width:19px;height:19px;flex-shrink:0;
+  display:inline-grid;place-items:center;vertical-align:middle;
+  cursor:pointer;color:var(--butter);background:var(--field);
+  border:1.5px solid #806852;border-radius:5px;
+}
+body :is(form,dialog,main) input[type=radio] {border-radius:50%}
+body :is(form,dialog,main) input:is([type=radio],[type=checkbox]):checked {
+  background:var(--plum);border-color:var(--plum);
+}
+body input[type=checkbox]:checked::before {
+  content:"";width:10px;height:5px;border:solid currentColor;border-width:0 0 2px 2px;
+  transform:translateY(-1px) rotate(-45deg);
+}
+body input[type=radio]:checked::before {content:"";width:9px;height:9px;background:currentColor;border-radius:50%}
+body input:is([type=radio],[type=checkbox]):disabled {opacity:.6}
+body .check {border-color:#806852;background:var(--field)}
+body .picked .check {color:var(--butter);background:var(--plum);border-color:var(--plum)}
+body .reference.picked,body .jb-brief-row[aria-pressed=true],body .id-studio label.id-work:has(:checked) {
+  color:var(--plum);background:#f0dfbf;
+}
+body .reference.picked:hover,body .jb-brief-row[aria-pressed=true]:hover,body .id-studio label.id-work:has(:checked):hover {background:#ead1a7}
+body .edition {background:var(--almond);color:var(--toast-ink)}
+/* Editors */
+body dialog {
+  --sheet:#fbf3e2;
+  background-color:var(--sheet);color:var(--plum);
+  box-shadow:inset 0 0 0 1px #76452a24,0 3px 8px #26111820,0 22px 70px #26111845;
+  scrollbar-width:thin;scrollbar-color:#af9271 var(--sheet);
+}
+body dialog::backdrop {background:#28192770;backdrop-filter:blur(4px)}
+body dialog .dismiss {color:var(--plum)}
+body .pe-form input[name=projectTitle] {
+  font:520 18px/1.3 var(--sans);letter-spacing:-.015em;padding:9px 11px;
+}
+body .pe-form textarea {height:5.3em;min-height:4.6em}
+body .pe-form :is(input[name=projectTitle],textarea,select) {background-color:#f7ecd6}
+body .pe-form select {padding-right:34px}
+body .pe-slot:has(.pe-preview:empty) [data-add] {
+  border:0;border-radius:8px;background:var(--almond);color:var(--plum);
+  box-shadow:var(--keyline),var(--raised);min-height:46px;
+}
+body .pe-slot:has(.pe-preview:empty) [data-add]:hover {
+  color:var(--plum);background:var(--biscuit);
+}
+body .pe-buttons [data-add] .ico {color:var(--toast-ink);width:21px;height:21px}
+body .pe-buttons [data-add]:active {box-shadow:inset 0 1px 3px #63351830}
+body .pe-form .pe-media {gap:13px}
+body .pe-form label {margin-top:11px}
+body .pe-form :is(small,p) {font-size:14px}
+body .pe-form footer,body .id-studio footer {background:var(--sheet);box-shadow:0 -5px 8px -6px #44220422}
+body .id-faces button[aria-pressed=true] {box-shadow:0 0 0 2px var(--sheet),0 0 0 4px var(--toast-ink)}
+body .id-faces button:focus-visible {outline-offset:6px}
+@media(prefers-reduced-motion:no-preference){
+  body :is(.primary,.secondary,.pe-buttons button,.g-photo span,.mast button,.ta-switch button) {
+    transition:background-color .15s,color .15s,box-shadow .15s,transform .12s;
+  }
+}
+@media(forced-colors:active){
+  body :is(form,dialog,main) :is(select,input[type=radio],input[type=checkbox]) {appearance:auto;background-image:none}
+  body input:is([type=radio],[type=checkbox]):checked::before {display:none}
+  body :is(button,input,textarea,select):focus-visible,body .find:focus-within {outline:2px solid Highlight;outline-offset:2px}
+}
+/* Maintain text contrast on the darker selected and hovered rows. */
+body :is(.reference.picked,.jb-brief-row[aria-pressed=true],.id-studio label.id-work:has(:checked)) {--muted:#5b4a43}
+body .pe-slot [data-add]:hover .ico {color:#763617}

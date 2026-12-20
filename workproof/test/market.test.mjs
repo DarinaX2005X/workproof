@@ -56,6 +56,7 @@ test('two accounts negotiate, deliver, revise and accept with optimistic concurr
   assert.equal(job.client,'Museum');
   assert.equal(job.stage,'open');
   assert.equal(job.amount,'0.12000001');
+  assert.equal((await call(worker,'/api/jobs')).jobs[0].brief,brief.brief);
   assert.equal(db.prepare('SELECT zats FROM market_jobs').get().zats,12000001);
   await call(worker,url+'/apply',proposal);
   await profile(worker,'Lin','latest.zcash');
@@ -68,6 +69,8 @@ test('two accounts negotiate, deliver, revise and accept with optimistic concurr
   assert.equal(start.freelancer,worker);
   assert.equal(start.amount,proposal.amount);
   assert.equal(start.revision,0);
+  assert.equal(start.termsVersion,1);
+  assert.deepEqual(start.versions,[]);
   assert.equal(start.paymentName,'latest.zcash');
   assert.match(start.locator,/^[a-f0-9]{32}$/);
   assert.equal((await call(client,url)).applications[0].profile.alias,'Lin');
@@ -79,6 +82,7 @@ test('two accounts negotiate, deliver, revise and accept with optimistic concurr
   await act(worker,1,'propose',{due:brief.due,milestones:['Draft','Print'],scope:'A3 version',amount:'0.00000001'});
   const counter = await room(client);
   assert.equal(counter.clientAgreed,false);
+  assert.equal(counter.termsVersion,2);
   assert.equal(counter.freelancerAgreed,true);
   assert.equal(counter.amount,'0.00000001');
   assert.deepEqual(counter.milestones,['Draft','Print']);
@@ -105,6 +109,15 @@ test('two accounts negotiate, deliver, revise and accept with optimistic concurr
   assert.equal(accepted.locator,start.locator);
   assert.equal(accepted.paymentName,start.paymentName);
   assert.equal(accepted.messages.length,8);
+  assert.equal(accepted.termsVersion,2);
+  assert.deepEqual(accepted.versions.map(({number,delivery,decision,feedback}) =>
+    [number,delivery,decision,feedback]),[
+    [1,'First version','revision','Make the date larger.'],
+    [2,'Final version','accepted','']
+  ]);
+  assert.ok(accepted.versions.every(v => Number.isFinite(Date.parse(v.submittedAt))));
+  market.init(db);
+  assert.deepEqual((await room(client)).versions,accepted.versions);
   assert.equal((await call(client,'/api/jobs')).jobs[0].stage,'accepted');
 });
 
@@ -130,12 +143,16 @@ test('competing applications are private and only the selected applicant joins t
   await call(client,url+'/hire',hire);
   await call(client,url+'/hire',{applicationId:applications[1].id},409);
   await call(worker,url+'/room',{revision:0,action:'chat',text:'Private room message'});
+  await call(worker,url+'/room',{revision:1,action:'agree'});
+  await call(client,url+'/room',{revision:2,action:'agree'});
+  await call(worker,url+'/room',{revision:3,action:'submit',text:'Private version'});
+  await call(client,url+'/room',{revision:4,action:'revise',text:'Private feedback'});
   const rejected = await call(rival,url);
   assert.equal(rejected.room,null);
   assert.equal(rejected.job.applied,true);
   assert.equal(rejected.job.stage,'closed');
   assert.equal((await call(rival,'/api/jobs')).jobs.find(j => j.applied).stage,'closed');
-  assert.doesNotMatch(JSON.stringify(rejected),/lin\.zcash|Private room|locator|I can deliver/);
+  assert.doesNotMatch(JSON.stringify(rejected),/lin\.zcash|Private|locator|I can deliver/);
   await call(rival,url+'/room',{revision:1,action:'chat',text:'No access'},403);
   await call(other,url,undefined,404);
   assert.equal((await call(other,'/api/jobs')).jobs.length,1);

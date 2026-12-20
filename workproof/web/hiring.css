@@ -1,0 +1,72 @@
+.hire-new>.jb-bar {margin-bottom:30px}
+.hire-new .jb-columns,.hire-pitch {gap:clamp(34px,5vw,70px)}
+.hire-postings {margin-top:48px;scroll-margin-top:28px}
+.hire-sheet {
+  background:#fbf3e2;
+  padding:clamp(22px,3vw,36px);
+  box-shadow:inset 0 1px #fff7e8,0 1px 2px #45261428,0 4px #efdfc1,0 5px #bfa689,0 15px 24px -18px #50261b52;
+  border-radius:3px;
+  min-width:0;
+}
+.hire-new .hire-sheet {position:sticky;top:28px}
+.hire-sign {display:flex;align-items:center;gap:12px;margin-bottom:26px;font-size:15px;font-weight:600}
+.hire-sign .avatar {width:42px;height:42px;object-fit:cover;border-radius:50%}
+.hire-new .hire-sheet h2 {font-size:clamp(32px,3.4vw,44px);letter-spacing:-.04em}
+.hire-new .hire-sheet .jb-body {margin:22px 0 30px;max-height:36vh;overflow:auto}
+.hire-new .hire-sheet .jb-credit {font-size:23px}
+.hire-new .jb-pair input {min-width:0;max-width:100%}
+.hire-new :is(button.primary,.jb-form .jb-hint) {max-width:100%}
+.hire-new .jb-terms>div,.hire-brief .jb-terms>div {min-width:0}
+.hire-brief {gap:24px}
+.hire-brief>.jb-body {font-size:18px;line-height:1.62;max-width:54ch}
+.hire-brief .jb-terms {gap:20px 48px}
+.hire-brief .jb-terms dd {font-size:30px}
+.hire-client .hire-brief {grid-template-columns:minmax(0,1fr) minmax(270px,auto);align-items:start;gap:14px 32px}
+.hire-client .hire-brief .jb-terms {gap:18px 32px;justify-content:end;max-width:400px}
+.hire-client .hire-brief>details {grid-column:1/-1}
+.hire-client .hire-brief .jb-body {max-width:72ch}
+.hire-review {margin-top:38px;gap:11px}
+.hire-review>.jb-hint .ico {width:16px;height:16px;vertical-align:-2px;margin-right:4px}
+.hire-compare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:12px}
+.hire-candidate {
+  display:flex;flex-direction:column;min-width:0;
+  background:#fbf3e2;
+  border-top:2px solid var(--toast-ink);
+  padding:clamp(20px,2.5vw,30px);
+  gap:14px;
+}
+.hire-candidate .jb-person h3 {font-size:30px}
+.hire-candidate .jb-person .avatar {width:58px;height:58px}
+.hire-fee,.hire-choice {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px}
+.hire-fee strong {font:510 27px/1.12 var(--serif);letter-spacing:-.025em}
+.hire-fee span {font-size:14px;color:var(--muted)}
+.hire-choice {margin-top:auto}
+.hire-choice button {max-width:100%;overflow-wrap:anywhere}
+.hire-skills {display:flex;gap:6px;flex-wrap:wrap;list-style:none;padding:0;margin:0}
+.hire-skills li {padding:4px 9px;font-size:14px;background:#ede0c9;color:#594131;border-radius:5px;max-width:100%}
+.hire-candidate details p + p {margin-top:8px}
+.hire-pitch .hire-sheet .jb-form {gap:12px}
+.hire-pitch .hire-sheet .jb-form details {font-size:15px}
+.hire-pitch .hire-sheet .jb-form summary {padding:3px 0}
+.hire-pitch .hire-skills {margin:12px 0}
+.hire-pitch :is(.jb-person,.hire-sheet) .jb-hint {font-size:14px}
+.hire-pitch .jb-form .primary {min-width:118px}
+.hire-decision {width:min(94vw,500px);overflow-wrap:anywhere}
+.hire-decision .jb-form {margin-top:22px}
+.hire-decision h2 {padding-right:0}
+.hire-decision .jb-bar {gap:8px}
+@media(max-width:840px){
+  .hire-compare,.hire-client .hire-brief {grid-template-columns:minmax(0,1fr)}
+  .hire-client .hire-brief .jb-terms {justify-content:start}
+  .hire-review,.hire-postings {margin-top:26px}
+  .hire-new .hire-sheet {position:static}
+  .hire-brief {gap:18px}
+  .hire-brief>.jb-body {font-size:17px}
+}
+@media(max-width:480px){
+  .hire-pitch .hire-sheet,.hire-candidate,.hire-new .hire-sheet {padding:20px 16px}
+  .hire-brief .jb-terms dd,.hire-fee strong {font-size:24px}
+  .hire-brief .jb-terms,.hire-client .hire-brief .jb-terms {gap:14px 24px}
+  .hire-choice .primary,.hire-pitch .jb-form .primary {width:100%}
+  .hire-pitch .jb-person h2 {font-size:26px}
+}
