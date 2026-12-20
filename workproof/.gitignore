@@ -1,0 +1,12 @@
+# Never commit local accounts, uploads, payment evidence, keys, or secrets.
+.data/
+.env
+.env.*
+*.sqlite*
+*.db*
+*.pem
+*.key
+*.p12
+*.log
+node_modules/
+coverage/
