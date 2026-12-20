@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseImport, reconcile, taz } from "./reconcile.ts";
+import { parseImport, parseStatement, reconcile, taz } from "./reconcile.ts";
 
 const memo = "WP1:" + "17ab".repeat(8);
 const terms = { chain: "test", title: "Search UI", amountZat: "18000000", memo };
@@ -76,4 +76,20 @@ test("reject missing or ambiguous memo including competing rows outside the visi
   assert.equal(check({}, [{ ...receipt, txid: "c".repeat(64), status: "mempool" }]), "ambiguous");
   assert.equal(check({}, [{ ...receipt, memos: [] }]), "ambiguous");
   assert.equal(reconcile("test", receipt, [receipt, receipt], acceptance, 100, 100), "ambiguous");
+});
+
+test("a freelancer's name file is read strictly and never as a request or an acceptance", () => {
+  const statement = { kind: "workproof.binding.v1", chain: "test", name: "ari", ...binding };
+  const read = (value) => parseStatement(typeof value === "string" ? value : JSON.stringify(value));
+  assert.deepEqual(read(statement), statement);
+  assert.deepEqual(read(JSON.stringify(statement, null, 2) + "\n"), statement);
+  assert.equal(parse(statement), undefined);
+  for (const value of [request, { ...request, ...binding }, acceptance]) assert.equal(read(value), undefined);
+  for (const patch of [{ chain: "main" }, { name: "Ari" }, { name: "ari.zcash" }, { priorHeight: 0 }, { priorTxid: "x" },
+    { priorAddress: "u1" + "a".repeat(90) }, { note: "extra" }, { kind: "workproof.request.v1" }]) {
+    assert.equal(read({ ...statement, ...patch }), undefined);
+  }
+  assert.equal(read('{"name":"mika",' + JSON.stringify(statement).slice(1)), undefined);
+  // The same three fields complete a request, so the marketplace can carry them.
+  assert.deepEqual(parse({ ...request, ...binding }).binding, binding);
 });

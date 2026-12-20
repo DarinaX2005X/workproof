@@ -1,78 +1,154 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import routes from "../../constants/routes.json";
-import { lifetimeMs, stageRequest } from "./guard";
+import { lifetimeMs, PaymentStopped, reviewName, stageRequest, type Notice } from "./guard";
 import { ContextApp } from "../../context/ContextAppState";
 import { ipcRenderer } from "../../electronBridge";
 import { useI18n } from "../../i18n/i18n";
 import type { ValueTransferClass } from "../appstate";
 import Button from "../ui/Button";
-import { bindingOf, maxBytes, parseImport, reconcile, taz, type Binding, type Request } from "./reconcile";
+import {
+  bindingOf,
+  maxBytes,
+  parseImport,
+  parseStatement,
+  reconcile,
+  taz,
+  type Binding,
+  type Request,
+} from "./reconcile";
+import ShareName from "./ShareName";
+import { useServer } from "./useServer";
 import styles from "./LocalReview.module.css";
 
 type Props = { transfer?: ValueTransferClass };
 
+/** A small text file as typed into the box, or nothing when it is not one. */
+async function readText(file: File): Promise<string | undefined> {
+  if (file.size === 0 || file.size > maxBytes) return undefined;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+  } catch {
+    return undefined;
+  }
+}
+
 function RequestReview({ request }: { request: Request }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { currentWallet, info, readOnly } = useContext(ContextApp);
+  const { currentWallet, readOnly } = useContext(ContextApp);
+  const { server, height } = useServer();
   const [verified, setVerified] = useState<{ height: number; at: number }>();
   const [pin, setPin] = useState<Binding | undefined>(request.binding);
+  const [source, setSource] = useState<"provided" | "snapshot" | "from-file">("provided");
   const [confirmed, setConfirmed] = useState(false);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState<Notice>();
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const revision = useRef(0);
-  useEffect(() => () => { revision.current += 1; }, []);
+  useEffect(
+    () => () => {
+      revision.current += 1;
+    },
+    [],
+  );
 
   async function check() {
     if (busy || changed || (pin && !confirmed)) return;
     const current = ++revision.current;
+    const alive = () => {
+      if (current !== revision.current) throw new PaymentStopped("workproof.stop-replaced");
+    };
+    const onWait = (notice?: Notice) => {
+      if (current === revision.current) setStatus(notice);
+    };
     setVerified(undefined);
-    setStatus("");
+    setStatus(undefined);
     setBusy(true);
-    const input = { chain: "test", name: request.name };
+    const channel = pin ? "workproof:zns-recheck" : "workproof:zns-snapshot";
     try {
-      const result = pin
-        ? await ipcRenderer.invoke("workproof:zns-recheck", { ...input, ...pin })
-        : await ipcRenderer.invoke("workproof:zns-snapshot", input);
-      if (current !== revision.current) return;
-      if (result?.ok !== true) {
-        if (result?.reason === "changed" || result?.reason === "expired") {
-          setChanged(true);
-          setConfirmed(false);
-        }
-        setStatus(t(result?.reason === "changed" ? "workproof.changed" : "workproof.unavailable"));
+      const result = await reviewName(
+        request.name + ".zcash",
+        height,
+        (minHeight) => ipcRenderer.invoke(channel, { chain: "test", name: request.name, ...pin, minHeight }),
+        { alive, onWait },
+      );
+      if (pin && result.state === "matched") {
+        setVerified({ height: result.syncedHeight, at: result.observedAt });
+        setStatus({
+          key: "workproof.observed",
+          params: { height: result.syncedHeight, time: new Date(result.observedAt).toLocaleTimeString() },
+        });
       } else if (!pin && result.state === "observed" && bindingOf(result)) {
         setPin(bindingOf(result));
-      } else if (pin && result.state === "matched" && Number.isSafeInteger(result.syncedHeight) &&
-                 result.syncedHeight >= pin.priorHeight && Number.isSafeInteger(result.observedAt) &&
-                 result.observedAt <= Date.now() && Date.now() - result.observedAt < 10000) {
-        setVerified({ height: result.syncedHeight, at: result.observedAt });
-        setStatus(t("workproof.observed", { height: result.syncedHeight, time: new Date(result.observedAt).toLocaleTimeString() }));
+        setSource("snapshot");
       } else {
-        setStatus(t("workproof.unavailable"));
+        setStatus({ key: "workproof.unavailable" });
       }
-    } catch {
-      if (current === revision.current) setStatus(t("workproof.unavailable"));
+    } catch (error) {
+      if (current !== revision.current) return;
+      const stopped = error instanceof PaymentStopped ? error : undefined;
+      if (stopped?.final) {
+        setChanged(true);
+        setConfirmed(false);
+      }
+      setStatus(stopped?.notice ?? { key: "workproof.unavailable" });
     } finally {
       if (current === revision.current) setBusy(false);
     }
   }
 
+  async function loadStatement(file: File) {
+    const current = ++revision.current;
+    setBusy(false);
+    setStatus(undefined);
+    const statement = parseStatement((await readText(file)) ?? "");
+    if (current !== revision.current) return;
+    if (!statement) return setStatus({ key: "workproof.statement-invalid" });
+    if (statement.name !== request.name) {
+      return setStatus({ key: "workproof.statement-other", params: { name: statement.name, expected: request.name } });
+    }
+    setPin(bindingOf(statement));
+    setSource("from-file");
+    setConfirmed(false);
+    setVerified(undefined);
+  }
+
   return (
     <>
       <strong>{request.name}.zcash</strong>
+      {!request.binding && !changed && (
+        <label>
+          {t("workproof.statement-load")}
+          <input
+            type="file"
+            accept=".json,application/json"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void loadStatement(file);
+            }}
+          />
+        </label>
+      )}
       <p>{t("workproof.privacy")}</p>
       {pin && (
         <>
-          <div>{t(request.binding ? "workproof.provided" : "workproof.snapshot")}</div>
+          <div>{t("workproof." + source)}</div>
           <code>{pin.priorAddress}</code>
           <div>{t("workproof.record", { height: pin.priorHeight })}</div>
           <code>{pin.priorTxid}</code>
           <label>
-            <input type="checkbox" checked={confirmed} disabled={busy || changed}
-              onChange={(event) => { setConfirmed(event.target.checked); setVerified(undefined); setStatus(""); }} />
+            <input
+              type="checkbox"
+              checked={confirmed}
+              disabled={busy || changed}
+              onChange={(event) => {
+                setConfirmed(event.target.checked);
+                setVerified(undefined);
+                setStatus(undefined);
+              }}
+            />
             {t("workproof.confirm")}
           </label>
         </>
@@ -80,20 +156,32 @@ function RequestReview({ request }: { request: Request }) {
       <Button variant="secondary" busy={busy} disabled={changed || (!!pin && !confirmed)} onClick={check}>
         {t(pin ? "workproof.recheck" : "workproof.lookup")}
       </Button>
-      <div role="status">{status}</div>
+      <div role="status">{status && t(status.key, status.params)}</div>
       {verified && confirmed && pin && currentWallet && !readOnly && (
-        <Button variant="primary" onClick={() => {
-          if (Date.now() - verified.at >= lifetimeMs || Date.now() < verified.at) {
-            setVerified(undefined);
-            setStatus(t("workproof.expired"));
-            return;
-          }
-          const token = crypto.randomUUID();
-          const { id, chain_name, uri, fileName } = currentWallet;
-          stageRequest({ request, binding: pin, wallet: { id, chain_name, uri, fileName },
-            server: info.serverUri, token, height: verified.height, issuedAt: verified.at });
-          navigate(routes.SEND, { state: { workproof: token } });
-        }}>{t("workproof.continue")}</Button>
+        <Button
+          variant="primary"
+          onClick={() => {
+            if (Date.now() - verified.at >= lifetimeMs || Date.now() < verified.at) {
+              setVerified(undefined);
+              setStatus({ key: "workproof.old-check" });
+              return;
+            }
+            const token = crypto.randomUUID();
+            const { id, chain_name, uri, fileName } = currentWallet;
+            stageRequest({
+              request,
+              binding: pin,
+              wallet: { id, chain_name, uri, fileName },
+              server,
+              token,
+              height: verified.height,
+              issuedAt: verified.at,
+            });
+            navigate(routes.SEND, { state: { workproof: token } });
+          }}
+        >
+          {t("workproof.continue")}
+        </Button>
       )}
     </>
   );
@@ -106,7 +194,12 @@ function LocalReview({ transfer }: Props) {
   const [version, setVersion] = useState(0);
   const [invalid, setInvalid] = useState(false);
   const revision = useRef(0);
-  useEffect(() => () => { revision.current += 1; }, []);
+  useEffect(
+    () => () => {
+      revision.current += 1;
+    },
+    [],
+  );
 
   function replace(value: string, error = false) {
     revision.current += 1;
@@ -117,52 +210,77 @@ function LocalReview({ transfer }: Props) {
 
   async function read(file: File) {
     replace("");
-    if (file.size === 0 || file.size > maxBytes) return replace("", true);
     const current = revision.current;
-    try {
-      const value = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-      if (current === revision.current) replace(value);
-    } catch {
-      if (current === revision.current) replace("", true);
-    }
+    const value = await readText(file);
+    if (current === revision.current) replace(value ?? "", value === undefined);
   }
 
   const value = parseImport(raw);
   const valid = value?.kind === (transfer ? "workproof.acceptance.v1" : "workproof.request.v1");
   return (
-    <details className={styles.review} onToggle={(event) => { if (!event.currentTarget.open) replace(""); }}>
+    <details
+      className={styles.review}
+      onToggle={(event) => {
+        if (!event.currentTarget.open) replace("");
+      }}
+    >
       <summary>{t(transfer ? "workproof.compare" : "workproof.review")}</summary>
       <div className={styles.body}>
         <p>{t(transfer ? "workproof.local" : "workproof.preflight")}</p>
         <label>
           {t("workproof.choose")}
-          <input type="file" accept=".json,application/json" onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) void read(file);
-          }} />
+          <input
+            type="file"
+            accept=".json,application/json"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void read(file);
+            }}
+          />
         </label>
-        <textarea rows={3} autoComplete="off" spellCheck={false} value={raw}
-          aria-label={t("workproof.paste")} placeholder={t("workproof.paste")}
+        <textarea
+          rows={3}
+          autoComplete="off"
+          spellCheck={false}
+          value={raw}
+          aria-label={t("workproof.paste")}
+          placeholder={t("workproof.paste")}
           onKeyDown={(event) => event.stopPropagation()}
-          onChange={(event) => replace(event.target.value)} />
+          onChange={(event) => replace(event.target.value)}
+        />
         {(invalid || (raw && !valid)) && <div role="alert">{t("workproof.invalid")}</div>}
         {valid && value && (
           <>
-            <strong>{value.title} · {taz(value.amountZat)}</strong>
+            <strong>
+              {value.title} · {taz(value.amountZat)}
+            </strong>
             <code>{value.memo}</code>
-            {!transfer && value.kind === "workproof.request.v1" && (
-              <RequestReview key={version} request={value} />
-            )}
+            {!transfer && value.kind === "workproof.request.v1" && <RequestReview key={version} request={value} />}
             {transfer && value.kind === "workproof.acceptance.v1" && (
               <div role="status">
-                {t("workproof." + (fetchError?.error || info.error ? "unsynced" :
-                  reconcile(info.chainName, transfer, valueTransfers, value, info.walletHeight, info.latestBlock)))}
+                {t(
+                  "workproof." +
+                    (fetchError?.error || info.error
+                      ? "unsynced"
+                      : reconcile(
+                          info.chainName,
+                          transfer,
+                          valueTransfers,
+                          value,
+                          info.walletHeight,
+                          info.latestBlock,
+                        )),
+                )}
               </div>
             )}
           </>
         )}
-        {(raw || invalid) && <Button variant="text" onClick={() => replace("")}>{t("workproof.clear")}</Button>}
+        {(raw || invalid) && (
+          <Button variant="text" onClick={() => replace("")}>
+            {t("workproof.clear")}
+          </Button>
+        )}
       </div>
     </details>
   );
@@ -170,9 +288,22 @@ function LocalReview({ transfer }: Props) {
 
 /** Never carry an imported file or an outstanding lookup across wallets or transfers. */
 export default function WorkproofReview({ transfer }: Props) {
-  const { currentWallet, info, discreet } = useContext(ContextApp);
-  if (discreet || currentWallet?.chain_name !== "test" || info.chainName !== "test" || info.currencyName !== "TAZ") return null;
+  const { currentWallet, discreet } = useContext(ContextApp);
+  const { server, test } = useServer();
+  if (discreet || currentWallet?.chain_name !== "test" || !test) return null;
   if (transfer && transfer.type !== "received") return null;
-  const key = JSON.stringify([currentWallet.id, currentWallet.fileName, currentWallet.uri, info.serverUri, transfer?.txid, transfer?.address]);
-  return <LocalReview key={key} transfer={transfer} />;
+  const key = JSON.stringify([
+    currentWallet.id,
+    currentWallet.fileName,
+    currentWallet.uri,
+    server,
+    transfer?.txid,
+    transfer?.address,
+  ]);
+  return (
+    <>
+      <LocalReview key={key} transfer={transfer} />
+      {!transfer && <ShareName key={key + "name"} />}
+    </>
+  );
 }
