@@ -129,7 +129,7 @@
 
     function explain() {
       form.querySelector("[data-visibility]").textContent = fields.visible.checked
-        ? (UI.me.profile.visible ? "Clients can see the description and original files. Check them for private details." : "Clients will see this project when you list your profile.")
+        ? (UI.me.profile.visible ? "Clients can see the description and files. Location and camera details are removed from images. Videos keep theirs, so check where and how yours was recorded." : "Clients will see this project when you list your profile.")
         : "Only you can see this project.";
     }
     fields.visible.onchange = explain;

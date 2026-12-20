@@ -115,6 +115,7 @@ try {
   async function confirm(title) {
     await client.fill('[data-cw-form=compose] [name=title]',title);
     await client.click('[data-cw-form=compose] [type=submit]');
+    await client.waitForSelector('[data-cw-form=sign]');
     const words = await text(client,'.cw-panel');
     assert.match(words,/Work accepted/);
     assert.match(words,/0\.31 ZEC/); // Named as staying out.
@@ -139,6 +140,7 @@ try {
     await artist.click('[data-cw=accept][data-shown]');
     await artist.waitForSelector('text=This is in your confirmed work');
     await artist.goto(origin + '/profile');
+    await artist.waitForSelector('#confirmed-work .cw-client');
     assert.equal(await artist.locator('#confirmed-work .cw-client').count(),1);
     assert.match(await text(artist,'#confirmed-work'),/2 separate jobs confirmed\. Repeat work/);
   });
@@ -147,6 +149,7 @@ try {
   await step('another member sees it on the profile, apart from the portfolio',buyer,async () => {
     await buyer.click('[data-go="/people"]');
     await buyer.click('.people-row:has-text("Mika")');
+    await buyer.waitForSelector('.people-detail .cw-client');
     const page = await text(buyer,'.people-detail');
     assert.match(page,/2 separate jobs confirmed/);
     assert.doesNotMatch(page,/Secret launch|0\.31/);
@@ -230,6 +233,7 @@ try {
     assert.match(await text(buyer,'.hire-candidate'),/1 job confirmed.*Withdrawn by client/s);
     await buyer.click('[data-go="/people"]');
     await buyer.click('.people-row:has-text("Mika")');
+    await buyer.waitForSelector('.people-detail .cw-client');
     assert.match(await text(buyer,'.people-detail'),/Withdrawn by client/);
   });
   await step('the old file shows the withdrawal once the newest list is fetched',visitor,async () => {
@@ -247,6 +251,101 @@ try {
     await artist.fill('[data-cw-form=backup] [data-cw-pass]',phrase);
     const own = JSON.parse(await readFile(await saved(artist,() => artist.click('[data-cw-form=backup] [type=submit]')),'utf8'));
     for (const vault of [key,own]) assert.equal(vault.cipher,'AES-256-GCM');
+  });
+  await step('a room updates by itself and keeps what is being typed',client,async () => {
+    await client.click('[data-go="/post"]');
+    for (const [name,value] of Object.entries({title:'Рисунки 👩‍💻',skill:'Illustration',brief:'Three drawings',amount:'0.2',due})) await client.fill(`[name=${name}]`,value);
+    await action(client,'publish').locator('[type=submit]').click();
+    await client.waitForSelector('.hire-client');
+    const url = client.url();
+    await artist.goto(url);
+    await artist.fill('[data-jb-action=apply] [name=message]','Yes.');
+    await action(artist,'apply').locator('[type=submit]').click();
+    await client.click('[data-hire-open]'); // Appears without a refresh.
+    await client.click('.hire-decision [type=submit]');
+    await action(client,'agree').locator('[type=submit]').click();
+    await action(artist,'agree').locator('[type=submit]').click();
+    const delivery = artist.locator('[data-jb-action=submit] [name=text]');
+    await delivery.fill('A long delivery');
+    await client.fill('[data-jb-action=chat] [name=text]','One more question.');
+    await action(client,'chat').locator('[type=submit]').click();
+    await artist.waitForSelector('text=One more question.');
+    assert.equal(await delivery.inputValue(),'A long delivery');
+  });
+  await step('a payment name needs the client to agree, also after acceptance',client,async () => {
+    await artist.fill('[data-jb-action=offerName] [name=name]','mikasol.zcash');
+    await action(artist,'offerName').locator('[type=submit]').click();
+    await client.waitForSelector('text=Mika asks to be paid at mikasol.zcash');
+    assert.equal(await artist.locator('[data-jb-action=submit] [name=text]').inputValue(),'A long delivery');
+  });
+  await step('a delivery typed before the session ended is still there after signing in',artist,async () => {
+    await artist.context().clearCookies();
+    await action(artist,'submit').locator('[type=submit]').click();
+    await artist.waitForSelector('text=Your session ended');
+    await artist.fill('[name=handle]','artist');
+    await artist.fill('[name=password]','local test only artist');
+    await artist.click('#access .primary');
+    const delivery = artist.locator('[data-jb-action=submit] [name=text]');
+    await delivery.waitFor();
+    await artist.waitForFunction(() => document.querySelector('[data-jb-action=submit] [name=text]').value === 'A long delivery');
+    await action(artist,'submit').locator('[type=submit]').click();
+    await client.waitForSelector('.rm-accept');
+    await client.click('.rm-accept summary');
+    await action(client,'accept').locator('[type=submit]').click();
+    assert.equal(await client.locator('[data-export=request]').count(),0);
+    await action(client,'agreeName').locator('[type=submit]').click();
+    const payment = JSON.parse(await readFile(await saved(client,() => client.click('[data-export=request]')),'utf8'));
+    assert.equal(payment.name,'mikasol');
+    assert.doesNotMatch(payment.title,/\p{Cf}/u); // Zingo refuses the joiner inside some emoji.
+  });
+  await step('a page opened for one account refuses to act as another',buyer,async () => {
+    await buyer.click('[data-go="/jobs"]');
+    await buyer.click('[data-go="/post"]');
+    for (const [name,value] of Object.entries({title:'Wrong person',skill:'Print',brief:'Text',amount:'1',due})) await buyer.fill(`[name=${name}]`,value);
+    const other = await buyer.context().newPage();
+    await other.goto(origin);
+    await other.click('#logout');
+    await other.waitForSelector('#access');
+    if (await other.locator('#access[data-mode=login]').count()) await other.click('#access [data-mode=register]');
+    await other.fill('[name=handle]','second');
+    await other.fill('[name=password]','local test only second');
+    await other.click('#access .primary');
+    await other.waitForSelector('#logout:not([hidden])');
+    await action(buyer,'publish').locator('[type=submit]').click();
+    await buyer.waitForSelector('text=Another account is signed in');
+    assert.equal(await buyer.inputValue('[name=title]'),'Wrong person');
+    await other.close();
+  });
+  await step('a job can be closed and a contract ended',client,async () => {
+    await client.click('[data-go="/post"]');
+    for (const [name,value] of Object.entries({title:'Mistake',skill:'Print',brief:'Text',amount:'1',due})) await client.fill(`[name=${name}]`,value);
+    await action(client,'publish').locator('[type=submit]').click();
+    await client.click('summary:has-text("Close this job")');
+    await action(client,'close').locator('[type=submit]').click();
+    await client.waitForSelector('text=You closed this job');
+
+    await client.click('[data-go="/post"]');
+    for (const [name,value] of Object.entries({title:'Short contract',skill:'Print',brief:'Text',amount:'1',due})) await client.fill(`[name=${name}]`,value);
+    await action(client,'publish').locator('[type=submit]').click();
+    await client.waitForSelector('.hire-client');
+    await artist.goto(client.url());
+    for (const again of [false,true]) {
+      await artist.fill('[data-jb-action=apply] [name=message]','Hello.');
+      await action(artist,'apply').locator('[type=submit]').click();
+      await artist.waitForSelector('text=Your application');
+      if (again) break;
+      await artist.click('summary:has-text("Withdraw my application")');
+      await action(artist,'withdraw').locator('[type=submit]').click();
+      await artist.waitForSelector('text=Apply as Mika');
+    }
+    await client.click('[data-hire-open]');
+    await client.click('.hire-decision [type=submit]');
+    await client.click('summary:has-text("End this contract")');
+    await client.fill('[data-jb-action=end] [name=text]','The project was cancelled.');
+    await action(client,'end').locator('[type=submit]').click();
+    await client.waitForSelector('text=You ended this contract');
+    await artist.waitForSelector('text=Alpine Press ended this contract');
+    assert.match(await text(artist,'.rm-main'),/The project was cancelled/);
   });
   assert.deepEqual(problems,[],'the pages reported errors');
   console.log('The whole journey works.');

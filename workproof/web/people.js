@@ -4,7 +4,8 @@
   const post = '<button type="button" class="primary" data-people-go="/post">Post a job</button>';
   const back = () => `<button type="button" class="plain" data-people-go="/people">${UI.icon("back")} ${query && owner === UI.user.id ? "Search results" : "All freelancers"}</button>`;
   const skills = p => `<span class="g-skills">${p.skills.map(skill => `<span dir="auto">${e(skill)}</span>`).join("")}</span>`;
-  const name = p => p.showName && p.zns ? `<span>${e(p.zns)}</span>` : "";
+  // Nobody has checked that the owner of a profile also owns the name.
+  const name = p => p.showName && p.zns ? `<span>${e(p.zns)} · not checked${p.nameShared ? ", also shown on another profile" : ""}</span>` : "";
   let owner, query = "", opening = 0;
 
   function listing({id, profile:p}) {

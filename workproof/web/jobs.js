@@ -8,8 +8,9 @@
   const path = id => '/jobs/' + encodeURIComponent(id);
   const phases = {
     open: 'Open', closed: 'Closed', hired: 'Negotiating', agreed: 'In progress',
-    submitted: 'Ready for review', revision: 'Changes requested', accepted: 'Work accepted'
+    submitted: 'Ready for review', revision: 'Changes requested', accepted: 'Work accepted', ended: 'Ended'
   };
+  const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0,10); };
   const status = job => job.stage === 'open' && job.applied ? 'Applied' : phases[job.stage];
   const link = (url, label, cls = 'plain') =>
     `<button class="${cls}" type="button" data-jb-go="${e(url)}">${label}</button>`;
@@ -27,7 +28,7 @@
     `<label>${label}<input name="amount" inputmode="decimal" maxlength="24" required value="${e(amount)}"></label>`;
   const termsFields = (terms = {}) => `<div class="jb-pair">
     ${price(terms.amount ? 'Amount (ZEC)' : 'Budget (ZEC)', terms.amount)}
-    <label>Due date<input type="date" name="due" required value="${e(terms.due)}"></label>
+    <label>Due date<input type="date" name="due" min="${today()}" required value="${e(terms.due)}"></label>
   </div>`;
   const needProfile = purpose => `<div class="jb-stack">
     ${hint('Create a professional profile to ' + purpose + '.')}
@@ -289,7 +290,7 @@
       ${a.confirmedWork}
       <details><summary>Application profile</summary>
         ${p.bio ? copy(p.bio) : hint('No bio provided.')}
-        ${p.showName && p.zns ? hint('Self-reported ZNS name · '+e(p.zns)) : ''}
+        ${p.showName && p.zns ? hint('Payment name · '+e(p.zns)+' · not checked') : ''}
         ${hint('Saved when the proposal was submitted.')}
       </details>
       <div class="hire-choice">
@@ -302,14 +303,19 @@
   function applications({job, applications:items}) {
     if (job.owner === UI.user.id) {
       return `<section class="jb-stack hire-review">
+        ${job.stage === 'closed' ? hint('You closed this job. It no longer takes applications, and applicants see that it is closed.') : ''}
         <h2>Applications (${items.length})</h2>
         ${items.length ? `<div class="hire-compare">${items.map(a => applicant(a, job, job.stage === 'open')).join('')}</div>` :
-          hint('Your job is open. Refresh to check for proposals. Only you can compare applicants.')}
+          job.stage === 'open' ? hint('Your job is open. Proposals appear here. Only you can compare applicants.') : ''}
+        ${job.stage === 'open' ? `<details><summary>Close this job</summary>${form('close',
+          hint('It leaves the job board and nobody can apply or be hired. You cannot open it again, but you can post a new one.') + submit('Close job','secondary'))}</details>` : ''}
       </section>`;
     }
     if (items.length) return `<section class="jb-stack"><h2>Your application</h2>
-      ${hint(job.stage === 'open' ? 'Sent. Refresh to check for a decision.' : 'The client chose another applicant.')}
-      ${applicant(items[0], job, false)}</section>`;
+      ${hint(job.stage === 'open' ? 'Sent. The decision will appear here.' : 'This job is closed. You were not hired.')}
+      ${applicant(items[0], job, false)}
+      ${job.stage === 'open' ? `<details><summary>Withdraw my application</summary>${form('withdraw',
+        hint('The client will no longer see your proposal. You can apply again while the job is open.') + submit('Withdraw application','secondary'))}</details>` : ''}</section>`;
     return job.stage === 'open' ? application(job) : hint('Applications have closed.');
   }
 
@@ -326,6 +332,28 @@
           submit('Send proposal'))}
       </details>
     </div>`;
+  }
+
+  function payName(room, client, partner) {
+    const {paymentName:now, paymentNext:next, stage} = room;
+    if (stage === 'ended' && !now) return '';
+    const who = e(partner), hidden = `<input type="hidden" name="name" value="${e(next)}">`;
+    const current = now ? `<p>${client ? who + ' is paid' : 'You are paid'} at <b>${e(now)}</b>. Nobody has checked who owns this name.</p>` :
+      `<p>${client ? who + ' has not given a payment name yet.' : 'You have not given a payment name yet, so the client cannot prepare a payment in Zingo.'}</p>`;
+    let action = '';
+    if (next && client) action = `<p><b>${who} asks to be paid at ${e(next)}${now ? ' instead' : ''}.</b> If you are not sure it is really them, ask in a way you already trust before you agree.</p>
+      <div class="jb-bar">${form('agreeName', hidden + submit('Agree to ' + e(next)))}${form('declineName', hidden + submit('Decline','secondary'))}</div>`;
+    else if (next) action = `<p>Waiting for ${who} to agree to <b>${e(next)}</b>. Until then nothing changes.</p>`;
+    if (!client && stage !== 'ended') action += form('offerName', input('name', now || next ? 'Another payment name' : 'Your payment name', 68) +
+      hint('Lowercase letters and digits, ending in .zcash. ' + who + ' has to agree before it is used.') + submit('Ask ' + who + ' to use it','secondary'));
+    return `<details class="rm-payname" ${next || !now ? 'open' : ''}><summary>Payment name</summary>${current}${action}</details>`;
+  }
+
+  function ending(room, partner) {
+    if (!['hired','agreed','submitted','revision'].includes(room.stage)) return '';
+    return `<details class="rm-end"><summary>End this contract</summary>${form('end', area('text','Tell ' + e(partner) + ' why',1000) +
+      hint('The contract stops for both of you and cannot be reopened. No work counts as accepted, so it cannot be confirmed. Both of you can still read this room and write here. Workproof holds no money, so settle anything you owe each other directly.') +
+      submit('End contract','secondary'))}</details>`;
   }
 
   function delivery(job, room, client) {
@@ -368,17 +396,21 @@
     return `<div class="rm-delivery jb-stack">${history ? '<div>'+history+'</div>' : ''}${actions}</div>`;
   }
 
-  function chat(room, client, partner) {
+  function log(room, client, partner) {
     const self = client ? 'client' : 'freelancer';
     const messages = room.messages.map(m => `<li class="${m.role === self ? 'jb-own' : 'rm-them'}">
       <strong>${m.role === self ? 'You' : e(partner)}</strong>${copy(m.text)}</li>`).join('');
+    return messages ? `<div class="jb-log" tabindex="0" role="region" aria-label="Conversation with ${e(partner)}"><ol>${messages}</ol></div>` :
+      hint('Discuss the brief here. Changes to terms need a proposal.');
+  }
+
+  function chat(room, client, partner) {
     return `<section class="rm-chat jb-stack" aria-label="Private room">
       <h2>${UI.icon('lock')} Private room</h2>
       ${hint('Visible to you and '+e(partner)+' in Workproof. Messages are stored on the local server.')}
-      ${messages ? `<div class="jb-log" tabindex="0" role="region" aria-label="Conversation with ${e(partner)}"><ol>${messages}</ol></div>` :
-        hint('Discuss the brief here. Changes to terms need a proposal.')}
+      <div data-rm-log aria-live="polite">${log(room,client,partner)}</div>
       ${form('chat',area('text','Private message',2000,'',2)+submit('Send','secondary'))}
-      ${hint('This room checks for updates while the tab is open.')}
+      ${hint('New messages and changes appear here by themselves.')}
     </section>`;
   }
 
@@ -397,13 +429,15 @@
       agreed: client ? 'Waiting for delivery from '+partner : 'Submit your work',
       submitted: client ? 'Review version '+version : 'Waiting for '+partner+' to review version '+version,
       revision: client ? 'Waiting for a revision from '+partner : 'Revise your delivery',
-      accepted:'Version '+version+' accepted'
+      accepted:'Version '+version+' accepted',
+      ended:(room.endedBy === (client ? 'client' : 'freelancer') ? 'You' : partner)+' ended this contract'
     }[room.stage];
-    const status = {hired:'Proposed',agreed:'In progress',submitted:'In review',revision:'In revision',accepted:'Accepted'}[room.stage];
+    const status = {hired:'Proposed',agreed:'In progress',submitted:'In review',revision:'In revision',accepted:'Accepted',ended:'Ended'}[room.stage];
     const assent = (who,yes) => `<span>${yes ? UI.icon('check') : ''}${e(who)} · ${yes ? 'Agreed' : 'Pending'}</span>`;
     return `<div class="rm-layout">
       <section class="rm-main jb-stack">
         <h2>${e(next)}</h2>
+        ${room.stage === 'ended' ? copy(room.endNote) + hint('No work was accepted in this contract. The room stays readable for both of you.') : ''}
         <dl class="rm-facts">
           <div><dt>${negotiating ? 'Proposed' : 'Agreed'} fee</dt><dd>${e(room.amount)} ZEC</dd></div>
           <div><dt>Due date</dt><dd>${e(when(room.due))}</dd></div>
@@ -414,10 +448,11 @@
           <div class="rm-scroll" tabindex="0" aria-label="Project scope">${copy(room.scope)}</div>
           <div class="rm-plan"><strong>${status}</strong> · All milestones reviewed together</div>
           <ol>${room.milestones.map(m => '<li>'+e(m)+'</li>').join('')}</ol>
-          ${room.paymentName ? '<p class="rm-plan">Private payment name · '+e(room.paymentName)+' · Recheck the destination in Zingo before payment.</p>' : ''}
           <div class="rm-assent">${assent('You',mine)}${assent(partner,theirs)}</div>
         </details>
+        ${payName(room,client,partner)}
         ${delivery(job,room,client)}
+        ${ending(room,partner)}
       </section>
       ${chat(room,client,partner)}
     </div>`;
@@ -448,7 +483,7 @@
       ${heading}${terms(job)}
       ${owner ? '' : copy(job.brief)}
     </section>`;
-    return `<div class="jb-page jb-stack" data-jb-id="${e(job.id)}" data-jb-revision="${e(room?.revision)}" data-count="${applicationsCount(data)}">
+    return `<div class="jb-page jb-stack" data-jb-id="${e(job.id)}" data-jb-revision="${e(room?.revision)}" data-count="${applicationsCount(data)}" data-messages="${room?.messages.length ?? 0}">
       <div class="jb-bar">${link(owner ? '/post#my-postings' : '/jobs', UI.icon('back') +
         (owner ? ' My postings' : ' Find work'))}${refresh}</div>
       ${room ? heading + workroom(data) :
@@ -515,17 +550,19 @@
     try {
       const data = await UI.api('/api/jobs/' + encodeURIComponent(page.dataset.jbId));
       if (!page.isConnected || page.hasAttribute('aria-busy')) return;
-      const changed = applicationsCount(data) !== page.dataset.count ||
-        String(data.room?.revision ?? '') !== page.dataset.jbRevision;
-      if (!changed) return;
-      const button = page.querySelector('[data-jb-refresh]');
-      if (document.activeElement?.closest('form,dialog') || page.querySelector('details[open]') ||
-          [...page.querySelectorAll('input,textarea')].some(x=>x.value!==x.defaultValue)) {
-        if (button) {
-          button.textContent = 'Review updates';
-          button.className = 'secondary';
-          button.setAttribute('aria-live','polite');
-        }
+      const {room,job} = data;
+      const thread = page.querySelector('[data-rm-log]'); // Missing until the room itself opens.
+      if (room && thread && String(room.messages.length) !== page.dataset.messages) {
+        const client = room.client === UI.user.id;
+        thread.innerHTML = log(room,client,client ? partnerName(data) : job.client);
+        page.dataset.messages = room.messages.length;
+      }
+      if (applicationsCount(data) === page.dataset.count && String(room?.revision ?? '') === page.dataset.jbRevision) return;
+      // A passphrase is never copied, so a page where one is being typed waits.
+      if ([...page.querySelectorAll('[data-cw-pass]')].some(field => field.value)) {
+        const button = page.querySelector('[data-jb-refresh]');
+        button.textContent = 'Show updates';
+        button.className = 'secondary';
         return;
       }
       await refreshPage(page);
@@ -534,31 +571,51 @@
       if(button)button.textContent='Retry refresh';
     } finally { observing=false; }
   }
-  setInterval(observe, 12000);
+  setInterval(observe, 6000);
   document.addEventListener('visibilitychange', observe);
 
-  // A concurrent message can invalidate the revision during a long delivery.
-  // Preserve unsent fields across refreshes in this room only, never on disk.
-  async function refreshPage(page, submitted) {
-    const user = UI.user.id;
+  // Unsent text survives refreshes and a new sign-in by the same person. It is
+  // kept in memory only. Passphrase fields have no name and are never included.
+  function collect(page = document.querySelector('.jb-page'), submitted) {
     const drafts = [];
-    for (const f of page.querySelectorAll('.jb-form')) {
+    for (const f of page?.querySelectorAll('.jb-form') ?? []) {
       if (f === submitted) continue;
-      for (const field of f.querySelectorAll('textarea, input:not([type=hidden])')) {
-        if (field.value !== field.defaultValue) {
-          drafts.push({action:f.dataset.jbAction, name:field.name, value:field.value});
-        }
+      for (const field of f.querySelectorAll('textarea[name], input[name]:not([type=hidden])')) {
+        const focus = field === document.activeElement;
+        if (field.value === field.defaultValue && !focus) continue;
+        const caret = focus && /^(text|textarea)$/.test(field.type) ? [field.selectionStart,field.selectionEnd] : null;
+        drafts.push({action:f.dataset.jbAction || f.dataset.cwForm, name:field.name, value:field.value, focus, caret});
       }
     }
-    await UI.render();
-    if (!drafts.length || user !== UI.user?.id) return;
+    return drafts;
+  }
+  const foldName = details => details.querySelector('summary')?.firstChild?.textContent.trim();
+  async function refreshPage(page, submitted) {
+    const user = UI.user.id, top = window.scrollY;
+    let drafts = [], folds = new Map();
+    await UI.render(() => {
+      drafts = collect(page,submitted);
+      folds = new Map([...page.querySelectorAll('details')].map(d => [foldName(d),d.open]));
+    });
     const next = document.querySelector('.jb-page[data-jb-id]');
-    if (next?.dataset.jbId !== page.dataset.jbId) return;
-    for (const {action,name,value} of drafts) {
-      const f = next.querySelector(`[data-jb-action="${action}"]`);
+    if (user !== UI.user?.id || next?.dataset.jbId !== page.dataset.jbId) return;
+    if (!submitted) {
+      for (const d of next.querySelectorAll('details')) if (folds.has(foldName(d))) d.open = folds.get(foldName(d));
+      window.scrollTo(0,top);
+    }
+    restore(drafts);
+  }
+  function restore(drafts) {
+    const next = document.querySelector('.jb-page');
+    for (const {action,name,value,focus,caret} of next ? drafts : []) {
+      const f = next.querySelector(`[data-jb-action="${action}"],[data-cw-form="${action}"]`);
       const field = f?.elements.namedItem(name);
       if (!field) continue;
       field.value = value;
+      if (focus) {
+        field.focus({preventScroll:true});
+        if (caret) field.setSelectionRange(...caret);
+      }
       const panel = f.closest('details');
       if (panel) panel.open = true;
       if (action === 'propose') {
@@ -601,7 +658,7 @@
       let url = '/api/jobs';
       if (action !== 'publish') {
         url = '/api' + path(page.dataset.jbId);
-        if (action === 'apply' || action === 'hire') url += '/' + action;
+        if (['apply','hire','close','withdraw'].includes(action)) url += '/' + action;
         else {
           url += '/room';
           body.revision = Number(page.dataset.jbRevision);
@@ -623,5 +680,5 @@
     }
   });
 
-  window.Jobs = {view, post, detail, refresh:refreshPage};
+  window.Jobs = {view, post, detail, refresh:refreshPage, drafts:() => collect(), restore};
 })();

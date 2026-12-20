@@ -27,7 +27,7 @@
     sheet.scrollTop=0;
   }
   sheet.addEventListener('close',()=>{if(!sheet.open)sheet.replaceChildren();});
-  let timer, revision=0, fileBundle;
+  let timer, revision=0, fileBundle, kept=null;
   function toast(text){
     clearTimeout(timer);
     $('#feedback').textContent=text;
@@ -35,14 +35,21 @@
   }
   async function api(url,{method='GET',body,keepalive=false}={}){
     const headers={'X-Workproof':'1'};
+    // Lets the server refuse if another tab has signed in as someone else since.
+    if(UI.user)headers['X-Workproof-Account']=UI.user.id;
     if(body!==undefined && !(body instanceof File)){
       body=JSON.stringify(body);
       headers['Content-Type']='application/json';
     }
-    const response=await fetch(url,{method,headers,body,keepalive,credentials:'same-origin',cache:'no-store'});
+    const response=await fetch(url,{method,headers,body,keepalive,credentials:'same-origin',cache:'no-store'})
+      .catch(()=>{throw Error('Workproof is not responding. Check that it is running, then try again.');});
     const data=await response.json();
     if(!response.ok){
-      if(response.status===401 && UI.user){UI.user=null;UI.me=null;close();void render();}
+      if(response.status===401 && UI.user){
+        // Typed text stays in this tab's memory until the same person is back.
+        kept={uid:UI.user.id,path:location.pathname,drafts:Jobs.drafts()};
+        UI.user=null;UI.me=null;close();void render();
+      }
       throw Error(data.error||'Could not complete request.');
     }
     return data;
@@ -62,6 +69,7 @@
       </section>
       <form id="access" data-mode="${mode}">
         <h2>${fresh?'Create an account':'Sign in'}</h2>
+        ${kept?'<p role="status">Your session ended. Sign in again to continue where you were.'+(kept.drafts.length?' The text you typed is still here for your account.':'')+'</p>':''}
         <label>Private username<input name="handle" required maxlength="32" autocomplete="username" placeholder="3–32 letters, digits, _ or -"></label>
         <label>Password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="${fresh?'new-password':'current-password'}" placeholder="At least 12 characters"></label>
         <p class="fine">This local development server stores accounts on this computer. Use a unique test password.</p>
@@ -78,23 +86,30 @@
   }
   async function signIn(mode,body){
     UI.user=await api('/api/'+mode,{method:'POST',body});
+    const back=kept;
+    kept=null;
     await refreshMe();
+    if(back && back.uid!==UI.user.id)history.replaceState({},'','/profile');
     await render();
+    if(back?.uid===UI.user.id && back.path===location.pathname)Jobs.restore(back.drafts);
   }
   function settlement(job,room){
     const name=String(room.paymentName||'').replace(/\.zcash$/,'');
     const [whole,fraction='']=room.amount.split('.');
-    const terms={chain:'test',title:job.title,amountZat:BigInt(whole+fraction.padEnd(8,'0')).toString(),memo:'WP1:'+room.locator};
+    // Zingo refuses titles with invisible characters, such as the joiner inside some
+    // emoji. They are left out of the file. The title on the job does not change.
+    const title=job.title.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu,'').trim()||'Workproof job';
+    const terms={chain:'test',title,amountZat:BigInt(whole+fraction.padEnd(8,'0')).toString(),memo:'WP1:'+room.locator};
     const client=UI.user.id===room.client;
-    const canRequest=client && /^[a-z0-9]{1,62}$/.test(name);
-    if(BigInt(terms.amountZat)>2100000000000000n || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(job.title)){
-      return '<p role="alert">These terms do not fit a Zingo testnet request. No payment file was created.</p>';
+    const canRequest=client && !room.paymentNext && /^[a-z0-9]{1,62}$/.test(name);
+    if(BigInt(terms.amountZat)>2100000000000000n){
+      return '<p role="alert">This fee is larger than all ZEC in existence, so Zingo cannot open it. No payment file was created.</p>';
     }
     fileBundle={id:job.id,claim:{...terms,kind:'workproof.acceptance.v1',accepted:true},request:canRequest?{...terms,kind:'workproof.request.v1',name}:null};
     return `<section class="payment">
       <h3>Zingo PC · Testnet</h3>
       <p>${client?'Review the recipient in Zingo before sending any test funds.':'Match the incoming shielded payment in Zingo with the accepted terms.'}</p>
-      ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p><button class="primary" data-export="request">Save payment request</button>`:client?'<p>No supported testnet name was agreed. Confirm the destination independently.</p>':''}
+      ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p><button class="primary" data-export="request">Save payment request</button>`:client?'<p>'+(room.paymentNext?'Answer the new payment name above first. Then you can save a payment request.':'You can save a payment request once the freelancer adds a payment name above and you agree to it.')+'</p>':''}
       <button class="secondary" data-export="claim">Save accepted terms</button>
       <p class="fine">${client?'In Zingo testnet History, review the request against your independently agreed destination.':'Open the incoming transfer in Zingo testnet History and compare the accepted terms.'} These private files contain the fee and job reference. No payment is automatic.</p>
       <p class="fine">Payment and the client’s confirmation are separate. One does not prove the other.</p>
@@ -109,7 +124,9 @@
     window.scrollTo(0,0);
     return render();
   }
-  async function render(){
+  // beforeMount runs in the same moment the page is replaced, so nothing typed
+  // while the new page was loading is lost.
+  async function render(beforeMount){
     const ref=++revision;
     fileBundle=null;
     const [section,id]=location.pathname.split('/').slice(1);
@@ -118,7 +135,7 @@
       if(button.dataset.go==='/'+(!section||section==='portfolio'?'profile':section))button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
     }
-    if(!UI.user){mount(auth(location.search==='?login'?'login':'register'));return;}
+    if(!UI.user){mount(auth(kept||location.search==='?login'?'login':'register'));return;}
     try{
       let html;
       if(section==='jobs')html=id?await Jobs.detail(id):await Jobs.view();
@@ -126,6 +143,7 @@
       else if(section==='people')html=id?await People.detail(id):await People.view();
       else html=section==='portfolio'&&id?Gallery.detail(id):await Gallery.view();
       if(ref===revision){
+        beforeMount?.();
         mount(html);
         if(location.hash==='#my-postings' && section==='post'){
           const list=document.getElementById('my-postings');

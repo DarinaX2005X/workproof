@@ -111,7 +111,7 @@
         await UI.refreshMe();
         if (owner !== UI.user?.id) return;
         if (stillOpen) {
-          if (location.pathname === "/profile") await UI.render();
+          if (/^\/(profile|post|jobs\/.+)$/.test(location.pathname)) await UI.render();
           else await UI.go("/profile");
         }
         UI.toast(message);
@@ -157,7 +157,7 @@
             <label class="id-field">Skills<input required name="skills" maxlength="622" placeholder="Separate skills with commas" aria-describedby="id-skill-hint"></label>
             <p id="id-skill-hint">Add up to 12 skills, each up to 50 characters.</p>
             <label class="id-field">ZNS name (optional)<input name="zns" maxlength="100" placeholder="name.zcash" autocapitalize="none" spellcheck="false"></label>
-            <p>This name is self-reported. Workproof doesn’t verify ownership.</p>
+            <p>Clients are asked to pay this name. Use lowercase letters and digits only, as Zingo does. Nobody checks that it is yours, so type it carefully.</p>
           </div>
           <div>
             <h3>Profile preview</h3>
@@ -224,8 +224,8 @@
         return invalid(f.skills,"Enter 1 to 12 skills, each up to 50 characters.");
       if(new Set(d.skills.map(x=>x.toLowerCase())).size!==d.skills.length)
         return invalid(f.skills,"Enter each skill only once.");
-      if(d.zns && !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.zcash$/.test(d.zns))
-        return invalid(f.zns,"Use a name ending in .zcash with letters, digits or interior hyphens.");
+      if(d.zns && !/^[a-z0-9]{1,62}\.zcash$/.test(d.zns))
+        return invalid(f.zns,"Use a name ending in .zcash with lowercase letters and digits only.");
       return d;
     },p?"Profile updated":"Profile created");
   }

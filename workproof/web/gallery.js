@@ -59,7 +59,7 @@
         <p>Private to your account. Client acceptance records delivery. Check payment separately in Zingo.</p>
         ${activity.map(job=>`<button class="g-contract" data-go="/jobs/${esc(job.id)}">
           <span><b>${esc(job.title)}</b><small>${job.owner===UI.user.id?'Your posting':esc(job.client)}</small></span>
-          <span>${({hired:"Agree terms",agreed:"In progress",submitted:"Delivery in review",revision:"Changes requested",accepted:"Delivery accepted"})[job.stage]}</span>
+          <span>${({hired:"Agree terms",agreed:"In progress",submitted:"Delivery in review",revision:"Changes requested",accepted:"Delivery accepted",ended:"Ended"})[job.stage]}</span>
           ${UI.icon('chevron')}</button>`).join('')}
       </section>` : ''}
     </div>`;
