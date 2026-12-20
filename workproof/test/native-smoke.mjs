@@ -12,9 +12,10 @@
  * The scratch directory is retained so the operator controls its disposal.
  */
 import { createRequire } from "node:module";
-import { mkdtempSync, mkdirSync, chmodSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, chmodSync, realpathSync, statSync } from "node:fs";
 import { resolve, basename, join, relative, isAbsolute, sep } from "node:path";
 import { tmpdir } from "node:os";
+import { setTimeout as wait } from "node:timers/promises";
 
 const SERVER = "https://testnet.zec.rocks:443"; // existing serverUrisList.ts default
 const CHAIN = "test";
@@ -89,7 +90,12 @@ async function main() {
   try {
     const opened = JSON.parse(native.init_new(...params));
     requireCondition(Number.isSafeInteger(opened.birthday) && opened.birthday > 0, "Expected new wallet birthday");
-    const actualPath = realpathSync(native.wallet_path());
+    // init_new starts the wallet's background save. The return value may
+    // precede the creation of the file, even though the wallet is open.
+    const expected = join(walletBase, "testnet3", params[4]);
+    requireCondition(resolve(await native.wallet_path()) === expected, "Unexpected scratch path");
+    for (let i = 0; i < 50 && !existsSync(expected); i++) await wait(100);
+    const actualPath = realpathSync(expected);
     requireCondition(inside(realpathSync(join(walletBase, "testnet3")), actualPath), "Wallet escaped testnet scratch directory");
     requireCondition(native.wallet_exists(...params) === true, "New wallet file missing");
     pass("Disposable wallet created solely inside fresh testnet3 scratch storage");

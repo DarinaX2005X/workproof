@@ -18,15 +18,17 @@ node workproof/server/main.mjs
 - [Check a signed example](http://127.0.0.1:4271/proof/reader/). No account or wallet required. Select **Try an example** and **Sign and check selection**. The browser generates new application keys and verifies actual signatures on fictional data. Compare two commissions with two milestones under one commission. Try withdrawing a record or removing the independently supplied key.
 - [Use your own test records](workproof/proof/records-guide.md). The offline CLI supports separate issuer and holder keys, selected presentations and signed status updates. The [reader instructions](workproof/proof/reader/README.md) cover requests, imports and trust decisions.
 
+Open [Work records](http://127.0.0.1:4271/proof/studio/) for a graphical issuer and freelancer workflow with encrypted file backups. Read the [exchange walkthrough](workproof/proof/studio/README.md) before creating application keys.
+
 The marketplace and reader use built-in Node and browser APIs. The SQLite experimental warning is expected in Node 22. The Electron wallet has its own dependencies and build steps below. [Workproof implementation and limitations](workproof/README.md) · [Verification rules](workproof/proof/README.md)
 
 ## Test
 
 ```sh
-node --test workproof/test/*.test.mjs workproof/proof/*.test.mjs workproof/proof/reader/*.test.mjs test/workproof-zns.test.cjs src/components/workproof/reconcile.test.mjs
+node --test workproof/test/*.test.mjs workproof/proof/*.test.mjs workproof/proof/*/*.test.mjs test/workproof-zns.test.cjs src/components/workproof/*.test.mjs
 ```
 
-These checks use local data and fixtures. A native wallet build, network payment and independent security audit are separate milestones. Workproof does not offer escrow or guarantee payment. Do not enter real wallet secrets or use real funds.
+These tests use local data and fixtures. The Linux desktop build and separate network exercise are documented in [Testnet evidence](workproof/TESTNET.md). No independent security audit has been performed. Workproof does not offer escrow or guarantee payment. Do not enter real wallet secrets or use real funds.
 
 ## Zingo PC upstream
 
