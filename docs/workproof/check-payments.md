@@ -1,12 +1,12 @@
 # Checking the testnet payments
 
-Three shielded payments were made between two disposable wallets while Workproof was tested. Their transaction IDs and block heights are in [testnet-payments.json](testnet-payments.json). One command asks a public testnet service about them:
+Four shielded payments were made between two disposable wallets while Workproof was tested. The last one went through the packaged app with the name check that runs right before a payment is sent. Their transaction IDs and block heights are in [testnet-payments.json](testnet-payments.json). One command asks a public testnet service about them:
 
 ```sh
 node docs/workproof/check-payments.mjs
 ```
 
-It needs Node 22 and no install, and it normally answers in a few seconds. The script downloads the three blocks by height and looks for each ID inside its block. It asks `testnet.zec.rocks` first, and `testnet.fastz.cash` only if the first does not answer.
+It needs Node 22 and no install, and it normally answers in a few seconds. The script downloads the four blocks by height and looks for each ID inside its block. It asks `testnet.zec.rocks` first, and `testnet.fastz.cash` only if the first does not answer.
 
 | Exit code | Result | Meaning |
 |---|---|---|

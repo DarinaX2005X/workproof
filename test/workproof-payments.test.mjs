@@ -63,7 +63,7 @@ async function service(t, { chain = "test", tip = 4800000, blocks, silent = fals
 test("the published evidence is complete and claims no amount as a public fact", () => {
   const { records, error } = readEvidence(published);
   assert.equal(error, undefined);
-  assert.equal(records.length, 3);
+  assert.equal(records.length, 4);
   for (const row of published.payments) assert.deepEqual(Object.keys(row), ["label", "txid", "height"]);
   assert.doesNotMatch(JSON.stringify(published), /utest1|uview|WP1:|\.zcash/);
 });

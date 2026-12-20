@@ -15,12 +15,25 @@
       "label": "Payment to a name",
       "txid": "96a0e2fbe57da0f8f952cd9e57d97f173a9d9648d7f17ac35d10e71189007852",
       "height": 4764486
+    },
+    {
+      "label": "Payment to a name, final check",
+      "txid": "60fa7c0199cc4125693bf67eeea88571c2962349a11d5cc9d68ca923c9b4bb89",
+      "height": 4765697
     }
   ],
   "walletObservations": {
     "note": "What the two disposable wallets showed. None of it can be read from the public chain.",
     "Winter campaign": "0.20 TAZ received on a shielded pool, memo matched the accepted terms",
     "Night route map": "0.12 TAZ received on a shielded pool, memo matched the accepted terms",
-    "Payment to a name": "0.01 TAZ received on a shielded pool, memo matched the accepted terms"
+    "Payment to a name": "0.01 TAZ received on a shielded pool, memo matched the accepted terms",
+    "Payment to a name, final check": "0.01 TAZ received on a shielded pool, memo matched the accepted terms, one zatoshi more was refused"
+  },
+  "builds": {
+    "note": "The source commit of the wallet that sent each payment.",
+    "Winter campaign": "bd8e64a4cc8f75f83f2fa9621888b5b5103f4318 (native module called directly)",
+    "Night route map": "bd8e64a4cc8f75f83f2fa9621888b5b5103f4318 (native module called directly)",
+    "Payment to a name": "bd8e64a4cc8f75f83f2fa9621888b5b5103f4318 (packaged app)",
+    "Payment to a name, final check": "4ec8fe2c6e0c1113df87107d511266800e4bde24 (packaged app)"
   }
 }
