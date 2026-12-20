@@ -25,7 +25,7 @@
       <p>Choose a pseudonym and tell clients what you do.</p>
       ${action("editProfile","Create profile","primary")}</section>`;
     const {jobs}=await UI.api('/api/jobs');
-    const accepted=jobs.filter(job=>job.applied && job.stage==='accepted');
+    const accepted=jobs.filter(job=>(job.applied || job.owner===UI.user.id) && job.stage==='accepted');
     const active=jobs.filter(job=>(job.applied || job.owner===UI.user.id) && !['open','closed','accepted'].includes(job.stage));
     const activity=[...active,...accepted];
     const camera = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -48,7 +48,7 @@
           ${action("editProfile","Edit profile","secondary")}
           <span>${p.visible ? "Listed in search" : "Private profile"}</span></div>
       </section>
-      <div class="g-tabs"><div><h2>Portfolio</h2>${activity.length?action("history","My contracts"):""}</div>
+      <div class="g-tabs"><div><h2>Portfolio</h2>${activity.length?action("history","My contracts"):""}<a class="plain" href="/proof/studio/">Work records</a></div>
         ${action("add",UI.icon("plus")+" Add project")}</div>
       ${projects.length ? `<div class="g-grid">${projects.map(card).join("")}</div>`
         : `<section class="g-empty"><h2>What have you made?</h2>

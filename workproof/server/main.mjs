@@ -18,8 +18,8 @@ async function serve(url,res) {
   const reader = url.startsWith('/proof/');
   let resource;
   if (reader) {
-    if (url === '/proof/reader/') url += 'index.html';
-    if (!/^\/proof\/(?:core\.mjs|reader\/(?:index\.html|reader\.css|reader\.mjs|exchange\.mjs))$/.test(url)) fail(404,'Unavailable file');
+    if (url === '/proof/reader/' || url === '/proof/studio/') url += 'index.html';
+    if (!/^\/proof\/(?:core\.mjs|studio\/(?:index\.html|(?:studio|issuer|holder)\.(?:css|mjs)|vault\.mjs)|reader\/(?:index\.html|reader\.css|reader\.mjs|exchange\.mjs))$/.test(url)) fail(404,'Unavailable file');
     resource = url.slice(1);
   } else {
     const page = /^\/(?:profile|post|(?:portfolio|jobs|people)(?:\/[a-zA-Z0-9-]+)?)?\/?$/.test(url);

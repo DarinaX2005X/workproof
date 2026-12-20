@@ -86,7 +86,10 @@
       <p>${client?'Review the recipient in Zingo before sending any test funds.':'Match the incoming shielded payment in Zingo with the accepted terms.'}</p>
       ${canRequest?`<p>Payment name <b>${esc(room.paymentName)}</b></p><button class="primary" data-export="request">Save payment request</button>`:client?'<p>No supported testnet name was agreed. Confirm the destination independently.</p>':''}
       <button class="secondary" data-export="claim">Save accepted terms</button>
-      <p class="fine">Open the request in Zingo’s testnet History. Use the accepted terms in the incoming transfer details. Both files contain the private amount and job reference. Neither proves payment. No escrow or automatic transfer.</p>
+      <p class="fine">${client?'In Zingo testnet History, review the request against your independently agreed destination.':'Open the incoming transfer in Zingo testnet History and compare the accepted terms.'} These private files contain the fee and job reference. No payment is automatic.</p>
+      <h3>${client?'Confirm paid work':'Keep your confirmation'}</h3>
+      <p>${client?'After checking payment, sign a separate statement for the freelancer. Only the words you approve will appear in the record.':'Give the client your relationship contact. Save their signed statement in an encrypted file and choose which jobs to show a new buyer.'}</p>
+      <a href="/proof/studio/#${client?'issuer':'holder'}">${client?'Open client signing tools':'Open my work records'}</a>
     </section>`;
   }
   const mount=html=>{$('#work').innerHTML=html;};

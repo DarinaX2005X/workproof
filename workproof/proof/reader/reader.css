@@ -64,3 +64,5 @@ aside pre{background:var(--sheet)}
   nav button{padding:9px 12px}
   #source{padding:19px 16px}
 }
+
+header a{color:inherit;font-size:18px;text-underline-offset:4px;font-weight:650}
