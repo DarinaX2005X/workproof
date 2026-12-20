@@ -27,7 +27,7 @@ for (const [dir, files] of [
 }
 assets.set(origin + "/proof/core.mjs", "proof/core.mjs");
 for (const file of ["style.css", "controls.css", "art/mark.svg", "fonts/DMSans.woff2",
-  "fonts/Newsreader.woff2", "fonts/Newsreader-Italic.woff2"]) {
+  ...["latin", "latin-ext", "cyrillic", "cyrillic-ext", "greek"].map((set) => `fonts/commissioner-${set}.woff2`)]) {
   assets.set(origin + "/" + file, "web/" + file);
 }
 

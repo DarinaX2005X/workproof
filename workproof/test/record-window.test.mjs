@@ -12,7 +12,7 @@ const reader = host + "/proof/reader/";
 test("manifest serves the packaged offline graph with a restrictive policy", async () => {
   const files = [
     "/proof/studio/", "/proof/reader/", "/proof/core.mjs", "/style.css", "/controls.css", "/art/mark.svg",
-    ...["DMSans","Newsreader","Newsreader-Italic"].map(f => "/fonts/" + f + ".woff2"),
+    ...["DMSans","commissioner-latin","commissioner-latin-ext","commissioner-cyrillic","commissioner-cyrillic-ext","commissioner-greek"].map(f => "/fonts/" + f + ".woff2"),
     ...["index.html","reader.mjs","reader.css","exchange.mjs"].map(f => "/proof/reader/" + f),
     ...["index.html","studio.mjs","studio.css","issuer.mjs","issuer.css","holder.mjs","holder.css","vault.mjs"]
       .map(f => "/proof/studio/" + f)

@@ -206,7 +206,7 @@
       "workproof/proof/reader/{index.html,reader.mjs,exchange.mjs,reader.css}",
       "workproof/web/{style.css,controls.css}",
       "workproof/web/art/mark.svg",
-      "workproof/web/fonts/{DMSans,Newsreader,Newsreader-Italic}.woff2",
+      "workproof/web/fonts/{DMSans,commissioner-*}.woff2",
       "node_modules/**/*"
     ],
     "asarUnpack": [
