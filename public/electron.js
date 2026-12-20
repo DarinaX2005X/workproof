@@ -919,58 +919,21 @@ ipcMain.handle("servers:fetchList", async (_e, chain) => {
   return servers ? { ok: true, servers } : { ok: false };
 });
 
-// Zcash Names Service (ZNS) resolver.
-// Lives in the main process for three reasons that all apply on every platform:
+// Zcash Names Service (ZNS) lookups.
+// They live in the main process for three reasons that all apply on every platform:
 //   1. The renderer's CSP `connect-src 'self'` blocks fetch() to external hosts.
 //   2. CORS from a file:// origin breaks cross-origin requests.
-//   3. MAS / Flatpak sandboxes grant network access at the app level — main is
-//      the natural place to consume it.
-// The SDK auto-handles endpoint selection and the ZIP-321 protocol details.
-// Clients are cached per chain so we don't reconstruct on every keystroke.
-const ZNS_RESOLVE_TIMEOUT_MS = 5000;
-const znsClients = new Map();
-function getZnsClient(chain) {
-  if (znsClients.has(chain)) return znsClients.get(chain);
-  const network = chain === "main" ? "mainnet" : chain === "test" ? "testnet" : null;
-  if (!network) return null;
-  const { ZNS } = require("zcashname-sdk");
-  const client = new ZNS({ network });
-  znsClients.set(chain, client);
-  return client;
-}
-
-ipcMain.handle("zns:resolve", async (_e, name, chain) => {
-  if (typeof name !== "string" || !/^[a-z0-9]{1,62}$/.test(name)) {
-    return { ok: false, reason: "invalid-name" };
-  }
-  const client = getZnsClient(chain);
-  if (!client) return { ok: false, reason: "unsupported-chain" };
-  // The SDK's fetch takes no abort signal: the deadline stops the wait, not the request.
-  let timer;
-  try {
-    const reg = await Promise.race([
-      client.resolveName(name),
-      new Promise((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("ZNS resolve timed out")), ZNS_RESOLVE_TIMEOUT_MS);
-      }),
-    ]);
-    if (!reg || typeof reg.address !== "string") return { ok: false, reason: "not-found" };
-    return { ok: true, address: reg.address };
-  } catch {
-    return { ok: false, reason: "network" };
-  } finally {
-    clearTimeout(timer);
-  }
-});
-
-// Workproof checks an explicitly testnet, previously agreed registration
-// against the full registry. This does not authorize payment or contact.
-ipcMain.handle("workproof:zns-recheck", (_e, input) =>
-  require("./workproof-zns.cjs").recheck(input),
-);
-ipcMain.handle("workproof:zns-snapshot", (_e, input) =>
-  require("./workproof-zns.cjs").observe(input),
-);
+//   3. MAS / Flatpak sandboxes grant network access at the app level.
+// Every one of them reads the registry's full list: see workproof-zns.cjs.
+const zns = require("./workproof-zns.cjs");
+const resolveZnsName = zns.createResolver();
+ipcMain.handle("zns:resolve", (_e, name, chain, fresh) => resolveZnsName(name, chain, fresh === true));
+// The check between a transaction being built and its broadcast.
+ipcMain.handle("zns:lookup", (_e, input) => zns.lookup(input));
+// Workproof compares a testnet name with the registration agreed earlier.
+// Neither call authorizes a payment.
+ipcMain.handle("workproof:zns-recheck", (_e, input) => zns.recheck(input));
+ipcMain.handle("workproof:zns-snapshot", (_e, input) => zns.observe(input));
 
 ipcMain.handle("loadSettings", async () => {
   const all = settings.getSync("all");

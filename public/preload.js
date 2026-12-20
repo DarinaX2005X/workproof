@@ -164,6 +164,7 @@ const ALLOWED_INVOKE = new Set([
   "import:scan",
   "import:apply",
   "zns:resolve",
+  "zns:lookup",
   "workproof:zns-recheck",
   "workproof:zns-snapshot",
   "workproof:records",
