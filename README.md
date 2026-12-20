@@ -125,7 +125,7 @@ git clone https://github.com/DarinaX2005X/workproof.git
 cd workproof
 ```
 
-**The wallet** is optional for a review. An [unsigned Linux build with its checksum](https://github.com/DarinaX2005X/workproof/releases/tag/v0.1.0-testnet) is ready to unpack. Use it only with disposable testnet wallets. A build from source also needs Yarn, Rust, CMake and Protobuf. The complete Linux steps are in [TESTNET.md](workproof/TESTNET.md#build-identity). The packaged build was tested on Linux x86-64 only.
+**The wallet** is optional for a review. Use it only with disposable testnet wallets. A build from source also needs Yarn, Rust, CMake and Protobuf. The complete Linux steps are in [TESTNET.md](workproof/TESTNET.md#build-identity). The packaged build was tested on Linux x86-64 only.
 
 ## 5. Running the project
 
